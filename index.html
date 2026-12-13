@@ -332,7 +332,7 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
         <b>Opções</b>
         <label>Disponibilidade da data <select id="sugDate"></select></label>
         <label class="row"><input type="checkbox" id="sugModal"> Respeitar o modal (PASSEIO / MOTO)</label>
-        <div class="small">Fica fora da sugestão: quem o robô chamou, quem já está em "Escalados manualmente", quem está pintado de vermelho e quem não tem horário na data.</div>
+        <div class="small">Fica fora da sugestão: quem o robô chamou, quem já está em "Escalados manualmente", quem já está numa linha colada, quem está pintado de verde ou vermelho na Base e quem não tem horário na data. Copiar uma sugestão já marca como escalado.</div>
         <div class="small" id="sugInfo"></div>
         <button class="btn pri" id="btnSugCopy">📋 Copiar sugestão (ID ⇥ Nome)</button>
         <button class="btn" id="btnSugMark">✔ Marcar sugeridos como escalados</button>
@@ -788,9 +788,10 @@ function fillSugDates() {
   const sel = $('#sugDate');
   if (!D || !D.dateSet.size) { sel.innerHTML = '<option value="*">(sem colunas de data)</option>'; return; }
   const hs = [...D.dateSet].map(c => D.H[c]);
-  if (S.sugDate !== '*' && !hs.includes(S.sugDate)) {
-    const d = new Date(), today = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    S.sugDate = hs.find(h => h.startsWith(today)) || hs[0];
+  const d = new Date(), today = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  // a escolha de data vale só no dia em que foi feita; num dia novo volta para a data de hoje
+  if (S.sugDateDay !== today || (S.sugDate !== '*' && !hs.includes(S.sugDate))) {
+    S.sugDate = hs.find(h => h.startsWith(today)) || hs[0]; S.sugDateDay = today;
   }
   sel.innerHTML = hs.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('') + '<option value="*">Ignorar disponibilidade</option>';
   sel.value = S.sugDate;
@@ -798,7 +799,7 @@ function fillSugDates() {
 const modalOk = (rt, r) => !S.sugModal || !rt.modal || !r.veh || r.veh === rt.modal;
 let SUG = null;
 function computeSug() {
-  analyze();
+  analyze(); refreshLinks();
   const routes = parseRoutes(S.sugText);
   if (!D) return {routes, cands: [], asg: new Map()};
   const nsC = D.H.findIndex(h => /no\s*_?show/i.test(h)), dc = sugDateCol();
@@ -882,13 +883,34 @@ function renderSug() {
   const prioTag = n => n ? `<span class="prio p${Math.min(n, 4)}">${n}ª opção</span>` : '<span class="small">fora dos clusters dele</span>';
   const cop = S.sugCopied || {};
   $('#sugSelN').textContent = routes.filter(rt => cop[rt.k]).length;
-  let h = '<thead><tr><th>Linha</th><th>Rota</th><th>Cluster</th><th>Modal</th><th>Copiar</th><th style="min-width:300px">Motorista sugerido</th><th>Prioridade</th><th>Disponibilidade</th></tr></thead><tbody>';
+  // conferência das linhas que já vieram com motorista (robô / planilha)
+  const idLines = new Map();
+  routes.forEach(rt => { if (rt.id) { const l = idLines.get(rt.id) || []; l.push(rt.line); idLines.set(rt.id, l); } });
+  const repeated = [...idLines].filter(([, l]) => l.length > 1);
+  const fillWarn = rt => {
+    if (!D) return '';
+    const w = [], r = D.byId.get(rt.id);
+    if ((idLines.get(rt.id) || []).length > 1) w.push(`<span class="badge dup">REPETIDO</span>também na linha ${idLines.get(rt.id).filter(l => l !== rt.line).join(', ')}`);
+    if (!r) { w.push('<span class="small">não está na base</span>'); return ' ' + w.join(' '); }
+    if (S.colors[r.key] === 3) w.push('<span class="badge dup">NÃO USAR</span>');
+    if (dc >= 0 && r.dc[dc] && r.dc[dc].type !== 'ok') w.push(`<span class="badge robo">SEM HORÁRIO</span><span class="small">${esc(r.dc[dc].cats[0])} em ${esc(D.H[dc])}</span>`);
+    if (rt.key && r.clKeys.length && !r.clKeys.includes(rt.key)) w.push('<span class="small">⚠ cluster fora da lista dele</span>');
+    if (rt.modal && r.veh && rt.modal !== r.veh) w.push(`<span class="small">⚠ veículo dele: ${esc(r.veh)}</span>`);
+    return w.length ? ' ' + w.join(' ') : '';
+  };
+  let warnBox = '';
+  if (repeated.length) warnBox += '<div><b>⚠ O MESMO MOTORISTA ESTÁ EM MAIS DE UMA ROTA:</b> ' +
+    repeated.map(([id, l]) => `${esc(id)} ${esc((D && D.byId.get(id) || {}).name || '')} (linhas ${l.join(', ')})`).join(' · ') + '</div>';
+  // quem está "Pending" na data pode virar opção se confirmar
+  const pendFor = rt => !D || dc < 0 ? 0 : D.rows.filter(r => r.id && r.clKeys.includes(rt.key) && modalOk(rt, r) && r.dc[dc] && r.dc[dc].type === 'pend' &&
+    !r.isRobo && !r.isEsc && S.colors[r.key] !== 1 && S.colors[r.key] !== 3 && !idLines.has(r.id)).length;
+  let h = (warnBox ? `<caption class="warn" style="text-align:left;caption-side:top">${warnBox}</caption>` : '') + '<thead><tr><th>Linha</th><th>Rota</th><th>Cluster</th><th>Modal</th><th>Copiar</th><th style="min-width:300px">Motorista sugerido</th><th>Prioridade</th><th>Disponibilidade</th></tr></thead><tbody>';
   for (const rt of routes) {
     const a0 = asg.get(rt.k);
     const btns = (rt.id || a0) ? `<input type="checkbox" class="sk" data-k="${esc(rt.k)}" title="Selecionar"${cop[rt.k] ? ' checked' : ''}><button class="cp main" data-cp="both" data-k="${esc(rt.k)}" title="Copia ID e nome (caem em 2 colunas)">${cop[rt.k] ? '✓' : '📋'} ID+Nome</button><button class="cp" data-cp="id" data-k="${esc(rt.k)}">ID</button><button class="cp" data-cp="nome" data-k="${esc(rt.k)}">Nome</button>` : '';
     const base = `<td class="ln">${rt.line}</td><td>${esc(rt.rota)}</td><td>${esc(rt.cl || '—')}</td><td>${esc(rt.modal)}</td><td class="cpc">${btns}</td>`;
     const cc = cop[rt.k] ? ' copied' : '';
-    if (rt.id) { h += `<tr class="s-fill${cc}">${base}<td colspan="3">Já tem motorista: ${esc(rt.id)} ${esc(rt.name)}</td></tr>`; continue; }
+    if (rt.id) { h += `<tr class="s-fill${cc}">${base}<td colspan="3">Já tem motorista: ${esc(rt.id)} ${esc(rt.name)}${fillWarn(rt)}</td></tr>`; continue; }
     if (!rt.key) { h += `<tr class="s-none">${base}<td colspan="3">Não achei o cluster dessa linha na base.</td></tr>`; continue; }
     const a = asg.get(rt.k);
     const opts = cands.filter(r => modalOk(rt, r) && r.clKeys.includes(rt.key))
@@ -903,7 +925,7 @@ function renderSug() {
     sel += '</select>';
     const disp = a && dc >= 0 ? esc(String(BASE.rows[a.r.i][dc] || '').replace(/\n/g, ' / ')) : '';
     const cls = a ? (a.manual ? 's-man' : 's-ok') : 's-none';
-    h += `<tr class="${cls}${cc}">${base}<td>${sel}${!a ? `<div class="small">${opts.length ? 'Todos os candidatos já foram usados em outras rotas' : 'Ninguém disponível com esse cluster'}</div>` : ''}</td>` +
+    h += `<tr class="${cls}${cc}">${base}<td>${sel}${!a ? `<div class="small">${opts.length ? 'Todos os candidatos já foram usados em outras rotas' : 'Ninguém disponível com esse cluster'}${(n => n ? ` · ${n} com "Pending" nessa data (dá para ligar e confirmar)` : '')(pendFor(rt))}</div>` : ''}</td>` +
          `<td>${a ? prioTag(a.rank) + (a.marked ? ' <span class="tag esc">ESCALADO</span>' : a.manual ? ' <span class="small">(escolha sua)</span>' : '') : ''}</td><td>${disp}</td></tr>`;
   }
   $('#sugTable').innerHTML = h + '</tbody>';
@@ -1085,9 +1107,10 @@ async function loadFile(f) {
 
 /* ---------- pintura e seleção ---------- */
 let brush = null, painting = false;
+const painted = new Set();
 function paintRow(tr) {
   if (!tr || !tr.dataset.k || brush === null) return;
-  const k = tr.dataset.k;
+  const k = tr.dataset.k; painted.add(k);
   if (brush) S.colors[k] = brush; else delete S.colors[k];
   tr.classList.remove('c1', 'c2', 'c3', 'c4'); if (brush) tr.classList.add('c' + brush);
 }
@@ -1098,9 +1121,18 @@ function selectedRows() {
   const s = new Set(S.sel), vis = D.vis.filter(r => s.has(r.key)), vk = new Set(vis.map(r => r.key));
   return [...vis, ...D.rows.filter(r => s.has(r.key) && !vk.has(r.key))];
 }
+const busyRow = r => r.isRobo || r.isEsc || S.colors[r.key] === 1 || S.colors[r.key] === 3;
 async function copySelected() {
   if (!D || !S.sel.length) { toast('Selecione motoristas primeiro (caixinha à esquerda).', true); return; }
-  const rows = selectedRows(), f = S.fmt;
+  let rows = selectedRows(); const f = S.fmt;
+  const busy = rows.filter(busyRow);
+  if (busy.length) {
+    const why = r => r.isRobo ? 'robô chamou' : S.colors[r.key] === 3 ? 'não usar' : 'já escalado';
+    const lst = busy.slice(0, 8).map(r => `• ${r.id} ${r.name} (${why(r)})`).join('\n') + (busy.length > 8 ? `\n… e mais ${busy.length - 8}` : '');
+    const a = await ask(`${busy.length} dos selecionados NÃO estão livres:\n${lst}`, busy.length < rows.length ? ['Copiar só os livres', 'Copiar todos mesmo assim', 'Cancelar'] : ['Copiar mesmo assim', 'Cancelar']);
+    if (a === 'Copiar só os livres') rows = rows.filter(r => !busyRow(r));
+    else if (a !== 'Copiar todos mesmo assim' && a !== 'Copiar mesmo assim') return;
+  }
   const txt = rows.map(r => f === 'id' ? r.id : f === 'dash' ? `${r.id} - ${r.name}` : `${r.id}\t${r.name}`).join('\n');
   if (!await copyText(txt)) { toast('Não consegui copiar. Tente de novo.', true); return; }
   toast(`${mot(rows.length)} copiado${rows.length === 1 ? '' : 's'}`);
@@ -1166,7 +1198,10 @@ $('#btnDupClear').onclick = () => { S.dupText = ''; $('#taDup').value = ''; save
 // aba 4
 $('#taSug').value = S.sugText || '';
 $('#taSug').addEventListener('input', debounce(e => { S.sugText = e.target.value; save(); renderSug(); }, 200));
-$('#sugDate').addEventListener('change', e => { S.sugDate = e.target.value; save(); renderSug(); });
+$('#sugDate').addEventListener('change', e => {
+  const d = new Date(); S.sugDateDay = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  S.sugDate = e.target.value; save(); renderSug();
+});
 $('#sugModal').addEventListener('change', e => { S.sugModal = e.target.checked; save(); renderSug(); });
 $('#sugTable').addEventListener('change', e => {
   const s = e.target.closest('select.pick'); if (!s) return;
@@ -1178,7 +1213,7 @@ $('#sugTable').addEventListener('change', e => {
   // trocou quem já estava escalado nessa linha: o antigo volta a ficar livre (tira o verde e sai dos escalados)
   if (old && old.marked && old.r.key !== s.value) {
     delete S.sugMarked[k0];
-    setDriverStatus(old.r, 0);
+    setDriverStatus(old.r, 0, true);
     toast(`${old.r.name} liberado (tirei o verde e saiu dos escalados).`);
   }
   save(); renderSug();
@@ -1368,7 +1403,17 @@ grid.addEventListener('mousedown', e => {
   e.preventDefault(); painting = true; paintRow(tr);
 });
 grid.addEventListener('mouseover', e => { if (painting) paintRow(e.target.closest('tbody tr')); });
-document.addEventListener('mouseup', () => { if (painting) { painting = false; save(); updColorCounts(); } });
+document.addEventListener('mouseup', () => {
+  if (!painting) return;
+  painting = false;
+  // pincel também atualiza "Escalados manualmente" (verde entra, outra cor sai)
+  const rows = D ? D.rows.filter(r => painted.has(r.key)) : [];
+  painted.clear();
+  const before = S.manual;
+  syncManual(rows, brush);
+  save(); updColorCounts();
+  if (S.manual !== before) { renderEscala(); refreshLinks(); renderGrid(); }
+});
 grid.addEventListener('change', e => {
   if (e.target.id === 'chkAll') { setSel(D.vis.map(r => r.key), e.target.checked); renderGrid(); return; }
   const tr = e.target.closest('tbody tr'); if (!tr) return;
@@ -1378,20 +1423,30 @@ grid.addEventListener('change', e => {
 // clique no nome/ID: menu Escalar / Reserva / Não escalar
 let AM = null;
 function closeAM() { if (AM) { AM.remove(); AM = null; } }
-function setDriverStatus(r, st) {
-  const lines = S.manual.split(/\r?\n/);
-  const inManual = parseList(S.manual).map(enrich).filter(e => same(e, r)).map(e => e.line);
+// verde = está em "Escalados manualmente"; qualquer outra cor = sai de lá (as abas ficam sempre iguais)
+function syncManual(rows, st) {
+  const M = parseList(S.manual).map(enrich);
   if (st === 1) {
-    S.colors[r.key] = 1;
-    if (!inManual.length) S.manual = S.manual.replace(/\s+$/, '') + (S.manual.trim() ? '\n' : '') + `${r.id}\t${r.name}`;
+    const add = rows.filter(r => !r.isRobo && !M.some(e => same(e, r))).map(r => `${r.id}\t${r.name}`);
+    if (add.length) S.manual = S.manual.replace(/\s+$/, '') + (S.manual.trim() ? '\n' : '') + add.join('\n');
   } else {
-    if (st) S.colors[r.key] = st; else delete S.colors[r.key];
-    if (inManual.length) { const drop = new Set(inManual); S.manual = lines.filter((_, i) => !drop.has(i + 1)).join('\n'); }
+    const drop = new Set(M.filter(e => rows.some(r => same(e, r))).map(e => e.line));
+    if (drop.size) S.manual = S.manual.split(/\r?\n/).filter((_, i) => !drop.has(i + 1)).join('\n');
   }
   $('#taManual').value = S.manual;
-  save(); renderEscala(); refreshLinks(); renderQuick(); renderGrid();
-  const lab = {1: 'escalado (verde)', 2: 'reserva (amarelo)', 3: 'não escalar (vermelho)', 0: 'sem cor'}[st];
-  toast(`${r.name || r.id}: ${lab}`);
+}
+async function setDriverStatus(r, st, quiet) {
+  if (st === 1 && !quiet && (r.isRobo || S.colors[r.key] === 3)) {
+    const why = r.isRobo ? 'O ROBÔ JÁ CHAMOU esse motorista.' : 'Ele está marcado como NÃO ESCALAR (vermelho).';
+    if (await ask(`${r.id} · ${r.name}\n\n${why}\nEscalar mesmo assim?`, ['Escalar', 'Cancelar']) !== 'Escalar') return;
+  }
+  if (st) S.colors[r.key] = st; else delete S.colors[r.key];
+  syncManual([r], st);
+  if (st === 1 && r.isRobo && !parseList(S.manual).map(enrich).some(e => same(e, r)))
+    { S.manual = S.manual.replace(/\s+$/, '') + (S.manual.trim() ? '\n' : '') + `${r.id}\t${r.name}`; $('#taManual').value = S.manual; }
+  save(); renderEscala(); refreshLinks(); renderQuick(); renderGrid(); linksDirty = false;
+  const lab = {1: 'escalado (verde)', 2: 'reserva (amarelo)', 3: 'não escalar (vermelho)', 4: 'ligar/confirmar (azul)', 0: 'sem cor'}[st];
+  if (!quiet) toast(`${r.name || r.id}: ${lab}`);
 }
 grid.addEventListener('click', e => {
   if (brush !== null) return;
@@ -1422,8 +1477,11 @@ $('#takeN').addEventListener('change', e => { S.take = Math.max(1, +e.target.val
 $('#btnTake').onclick = () => {
   if (!D) return;
   const n = Math.max(1, +$('#takeN').value || 1); S.take = n;
-  S.sel = D.vis.slice(0, n).map(r => r.key); save(); renderGrid();
-  toast(`${S.sel.length} motoristas selecionados`);
+  // pula quem já está ocupado (robô, escalado, verde) ou marcado para não usar
+  const free = D.vis.filter(r => !busyRow(r));
+  S.sel = free.slice(0, n).map(r => r.key); save(); renderGrid();
+  const skipped = D.vis.indexOf(free[Math.min(n, free.length) - 1]) + 1 - S.sel.length;
+  toast(`${S.sel.length} motoristas livres selecionados` + (skipped > 0 ? ` (pulei ${skipped} já escalado(s)/robô/vermelho)` : ''));
 };
 $('#fmt').value = S.fmt; $('#fmt').addEventListener('change', e => { S.fmt = e.target.value; save(); });
 $('#btnCopySel').onclick = copySelected;
