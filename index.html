@@ -376,7 +376,7 @@ const COLOR_NAMES = {1: 'Verde (Escalado)', 2: 'Amarelo (Reserva)', 3: 'Vermelho
 const LS = 'escalaDisp_v1';
 const DEF = () => ({tab: 'escala', robo: '', manual: '', colors: {}, sel: [], colF: {}, sort: null,
   quick: {cl: [], veh: [], nd: [], cor: [], q: '', hide: true}, colW: {}, fmt: 'tab', take: 5,
-  dupText: '', sugText: '', sugDate: '', sugModal: true, sugOv: {}, sugCopied: {}});
+  dupText: '', sugText: '', sugDate: '', sugModal: true, sugOv: {}, sugCopied: {}, sugMarked: {}});
 let S;
 try { S = Object.assign(DEF(), JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) { S = DEF(); }
 S.quick = Object.assign(DEF().quick, S.quick || {});
@@ -805,16 +805,24 @@ function computeSug() {
   const usedId = new Set(), usedNN = new Set();
   [...A.R, ...A.M].forEach(e => e.id ? usedId.add(e.id) : e.nn && usedNN.add(e.nn));
   routes.forEach(rt => rt.id && usedId.add(rt.id));
-  const cands = D.rows.filter(r => r.id && !usedId.has(r.id) && !usedNN.has(r.nn) && S.colors[r.key] !== 3 &&
+  // verde (escalado) e vermelho (não usar) na Base também ficam de fora
+  const cands = D.rows.filter(r => r.id && !usedId.has(r.id) && !usedNN.has(r.nn) && S.colors[r.key] !== 3 && S.colors[r.key] !== 1 &&
     (dc < 0 || (r.dc[dc] && r.dc[dc].type === 'ok')));
   cands.forEach(r => r.ns = nsC >= 0 ? (parseFloat(String(BASE.rows[r.i][nsC]).replace(',', '.')) || 0) : 0);
   const open = routes.filter(rt => !rt.id && rt.key);
-  const asg = new Map(), taken = new Set(), ov = S.sugOv || {};
+  const asg = new Map(), taken = new Set(), ov = S.sugOv || (S.sugOv = {}), mk = S.sugMarked || (S.sugMarked = {});
+  const roboId = new Set(), roboNN = new Set();
+  A.R.forEach(e => e.id ? roboId.add(e.id) : e.nn && roboNN.add(e.nn));
+  routes.forEach(rt => rt.id && roboId.add(rt.id));
+  const inRobo = r => roboId.has(r.id) || roboNN.has(r.nn);
   for (const rt of open) {
     if (!(rt.k in ov)) continue;
     if (ov[rt.k] === '') { asg.set(rt.k, null); continue; }
     const r = D.rows.find(x => x.key === ov[rt.k]);
-    if (r) { asg.set(rt.k, {r, rank: r.clKeys.indexOf(rt.key) + 1, manual: true}); taken.add(r.key); }
+    // escalado por aqui: só vale enquanto continuar verde; escolha sua: só vale se ninguém escalou ele em outro lugar
+    const ok = r && !taken.has(r.key) && !inRobo(r) && (mk[rt.k] ? S.colors[r.key] === 1 : cands.includes(r));
+    if (!ok) { delete ov[rt.k]; delete mk[rt.k]; continue; }
+    asg.set(rt.k, {r, rank: r.clKeys.indexOf(rt.key) + 1, manual: true, marked: !!mk[rt.k]}); taken.add(r.key);
   }
   const pairs = [];
   for (const rt of open) {
@@ -896,7 +904,7 @@ function renderSug() {
     const disp = a && dc >= 0 ? esc(String(BASE.rows[a.r.i][dc] || '').replace(/\n/g, ' / ')) : '';
     const cls = a ? (a.manual ? 's-man' : 's-ok') : 's-none';
     h += `<tr class="${cls}${cc}">${base}<td>${sel}${!a ? `<div class="small">${opts.length ? 'Todos os candidatos já foram usados em outras rotas' : 'Ninguém disponível com esse cluster'}</div>` : ''}</td>` +
-         `<td>${a ? prioTag(a.rank) + (a.manual ? ' <span class="small">(escolha sua)</span>' : '') : ''}</td><td>${disp}</td></tr>`;
+         `<td>${a ? prioTag(a.rank) + (a.marked ? ' <span class="tag esc">ESCALADO</span>' : a.manual ? ' <span class="small">(escolha sua)</span>' : '') : ''}</td><td>${disp}</td></tr>`;
   }
   $('#sugTable').innerHTML = h + '</tbody>';
 }
@@ -1040,7 +1048,7 @@ async function applyNewBase(arr, meta) {
     const a = await ask('Planilha nova lida com ' + rows.length + ' motoristas.\n\nManter as cores e listas de hoje?', ['Sim', 'Não']);
     if (a === null) { renderInfo(); toast('Carregamento cancelado.'); return false; }
     if (a === 'Não') {
-      S.colors = {}; S.robo = ''; S.manual = ''; S.sel = []; S.colF = {}; S.sort = null; S.sugOv = {}; S.sugCopied = {};
+      S.colors = {}; S.robo = ''; S.manual = ''; S.sel = []; S.colF = {}; S.sort = null; S.sugOv = {}; S.sugCopied = {}; S.sugMarked = {};
       S.quick = Object.assign(DEF().quick, {hide: S.quick.hide});
       $('#taRobo').value = ''; $('#taManual').value = '';
     }
@@ -1162,12 +1170,24 @@ $('#sugDate').addEventListener('change', e => { S.sugDate = e.target.value; save
 $('#sugModal').addEventListener('change', e => { S.sugModal = e.target.checked; save(); renderSug(); });
 $('#sugTable').addEventListener('change', e => {
   const s = e.target.closest('select.pick'); if (!s) return;
-  S.sugOv = S.sugOv || {};
+  S.sugOv = S.sugOv || {}; S.sugMarked = S.sugMarked || {};
+  const k0 = s.dataset.k, old = SUG && SUG.asg.get(k0);
   // se o escolhido estava fixo em outra linha, libera aquela linha
-  if (s.value) for (const k in S.sugOv) if (S.sugOv[k] === s.value && k !== s.dataset.k) delete S.sugOv[k];
-  S.sugOv[s.dataset.k] = s.value; save(); renderSug();
+  if (s.value) for (const k in S.sugOv) if (S.sugOv[k] === s.value && k !== k0) { delete S.sugOv[k]; delete S.sugMarked[k]; }
+  S.sugOv[k0] = s.value;
+  // trocou quem já estava escalado nessa linha: o antigo volta a ficar livre (tira o verde e sai dos escalados)
+  if (old && old.marked && old.r.key !== s.value) {
+    delete S.sugMarked[k0];
+    setDriverStatus(old.r, 0);
+    toast(`${old.r.name} liberado (tirei o verde e saiu dos escalados).`);
+  }
+  save(); renderSug();
 });
-$('#btnSugReset').onclick = () => { S.sugOv = {}; save(); renderSug(); toast('Trocas manuais desfeitas.'); };
+$('#btnSugReset').onclick = () => {
+  const mk = S.sugMarked || {};
+  for (const k in S.sugOv) if (!mk[k]) delete S.sugOv[k];
+  save(); renderSug(); toast('Trocas manuais desfeitas (quem já foi escalado continua).');
+};
 function rowPair(rt) {
   if (!rt) return null;
   if (rt.id) return {id: rt.id, name: rt.name};
@@ -1184,7 +1204,8 @@ async function sugCopyAll(mode) {
   const pairs = SUG.routes.filter(rt => sel[rt.k]).map(rowPair).filter(Boolean);
   if (!pairs.length) { toast('Nenhum selecionado. Clique no botão da linha ou na caixinha ☐ das linhas que quer copiar.', true); return; }
   if (!await copyText(pairs.map(p => fmtPair(p, mode)).join('\n'))) { toast('Não consegui copiar.', true); return; }
-  toast(`${mot(pairs.length)} copiado(s) (${mode === 'id' ? 'só IDs' : mode === 'nome' ? 'só nomes' : 'ID + nome'}). Cole na planilha.`);
+  const n = markSug(SUG.routes.filter(rt => sel[rt.k] && !rt.id).map(rt => [rt.k, SUG.asg.get(rt.k)]));
+  toast(`${mot(pairs.length)} copiado(s) (${mode === 'id' ? 'só IDs' : mode === 'nome' ? 'só nomes' : 'ID + nome'}). Cole na planilha.${n ? ` ${n} marcado(s) como escalado(s) (verde).` : ''}`);
 }
 function setSugSel(k, on) {
   S.sugCopied = S.sugCopied || {};
@@ -1212,23 +1233,33 @@ $('#sugTable').addEventListener('click', async e => {
   const rt = SUG.routes.find(x => x.k === b.dataset.k), p = rowPair(rt); if (!p) return;
   if (!await copyText(fmtPair(p, b.dataset.cp))) { toast('Não consegui copiar.', true); return; }
   setSugSel(rt.k, true);
-  toast(`Linha ${rt.line} copiada e selecionada: ${fmtPair(p, b.dataset.cp).replace('\t', ' · ')}`);
+  const a = !rt.id && SUG.asg.get(rt.k);
+  const n = a ? markSug([[rt.k, a]]) : 0;
+  toast(`Linha ${rt.line} copiada: ${fmtPair(p, b.dataset.cp).replace('\t', ' · ')}${n ? ' — marcado como escalado (verde)' : ''}`);
 });
 $('#btnSugMark').onclick = async () => {
   if (!SUG) return;
   const list = [...SUG.asg.entries()].filter(([, a]) => a);
   if (!list.length) { toast('Nenhuma sugestão para marcar.', true); return; }
   if (await ask(`Marcar ${mot(list.length)} como escalados?\n(pinta de verde e adiciona em "Escalados manualmente")`, ['Sim', 'Não']) !== 'Sim') return;
+  markSug(list);
+  toast(`${mot(list.length)} marcado(s) como escalado(s)`);
+};
+// fixa a sugestão na linha, pinta de verde na Base e põe em "Escalados manualmente"
+function markSug(list) {
+  list = list.filter(([, a]) => a && !a.marked);
+  if (!list.length) return 0;
+  S.sugMarked = S.sugMarked || {};
   const have = parseList(S.manual).map(enrich);
   const add = [];
   for (const [k, a] of list) {
-    S.sugOv[k] = a.r.key; S.colors[a.r.key] = 1;
+    S.sugOv[k] = a.r.key; S.sugMarked[k] = 1; S.colors[a.r.key] = 1;
     if (!have.some(e => same(e, a.r))) add.push(`${a.r.id}\t${a.r.name}`);
   }
   if (add.length) { S.manual = S.manual.replace(/\s+$/, '') + (S.manual.trim() ? '\n' : '') + add.join('\n'); $('#taManual').value = S.manual; }
-  save(); renderEscala(); refreshLinks(); paintDirty = true; renderSug();
-  toast(`${mot(list.length)} marcado(s) como escalado(s)`);
-};
+  save(); renderEscala(); refreshLinks(); paintDirty = true; linksDirty = true; renderSug();
+  return list.length;
+}
 $('#taRobo').addEventListener('input', e => { S.robo = e.target.value; save(); onListChange(); });
 $('#taManual').addEventListener('input', e => { S.manual = e.target.value; save(); onListChange(); });
 
