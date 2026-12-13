@@ -164,6 +164,15 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
 .res select.pick{font:inherit;font-size:12px;padding:2px 4px;border:1px solid var(--bd);border-radius:5px;width:100%;max-width:420px;background:#fff}
 .res tr.s-ok td{background:#eef8f0}.res tr.s-none td{background:#fdecea}.res tr.s-fill td{color:#80868b;background:#f8f9fa}
 .res tr.s-man td{background:#e8f0fe}
+.bulk{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid var(--bd);border-radius:8px;padding:7px 10px;margin-bottom:8px;box-shadow:0 2px 6px rgba(0,0,0,.06)}
+#sugTable{position:relative}
+.res .cpc{white-space:nowrap}
+.cp{border:1px solid var(--bd);background:#fff;border-radius:5px;padding:2px 8px;font:inherit;font-size:12px;cursor:pointer;margin-right:3px}
+.cp:hover{background:#fde8e3;border-color:var(--acc)}
+.cp.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.res tr.copied td{opacity:.55}
+.res tr.copied td.cpc{opacity:1}
+.res tr.copied .cp.main{background:#188038;border-color:#188038}
 .prio{display:inline-block;font-weight:700;font-size:11px;padding:1px 7px;border-radius:10px;color:#fff;background:#188038}
 .prio.p2{background:#7cb342}.prio.p3{background:#f29900}.prio.p4{background:#e8710a}
 @media (max-width:900px){.two{grid-template-columns:1fr}.sugtop{flex-direction:column}.sugopt{width:auto}}
@@ -312,6 +321,16 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
       </div>
     </div>
     <div class="counters" id="sugCounters"></div>
+    <div class="bulk" id="sugBulk">
+      <b>Copiar tudo:</b>
+      <button class="btn pri" data-bulk="both">📋 ID + Nome</button>
+      <button class="btn" data-bulk="id">Só IDs</button>
+      <button class="btn" data-bulk="nome">Só nomes</button>
+      <span class="small">Cole na 1ª linha da coluna ID da planilha (mesma ordem que você colou; rota sem sugestão fica em branco).</span>
+      <span class="sp"></span>
+      <span class="small" id="sugCopiedCnt"></span>
+      <button class="btn sm" id="btnSugUncopy">Limpar marcas ✓</button>
+    </div>
     <table class="res" id="sugTable"></table>
   </div>
 </section>
@@ -338,7 +357,7 @@ const COLOR_NAMES = {1: 'Verde (Escalado)', 2: 'Amarelo (Reserva)', 3: 'Vermelho
 const LS = 'escalaDisp_v1';
 const DEF = () => ({tab: 'escala', robo: '', manual: '', colors: {}, sel: [], colF: {}, sort: null,
   quick: {cl: [], veh: [], nd: [], cor: [], q: '', hide: true}, colW: {}, fmt: 'tab', take: 5,
-  dupText: '', sugText: '', sugDate: '', sugModal: true, sugOv: {}});
+  dupText: '', sugText: '', sugDate: '', sugModal: true, sugOv: {}, sugCopied: {}});
 let S;
 try { S = Object.assign(DEF(), JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) { S = DEF(); }
 S.quick = Object.assign(DEF().quick, S.quick || {});
@@ -834,10 +853,16 @@ function renderSug() {
   // quem está sugerido em qual linha (para avisar nas opções)
   const where = new Map(); for (const [k, a] of asg) if (a) where.set(a.r.key, k.split('|')[0]);
   const prioTag = n => n ? `<span class="prio p${Math.min(n, 4)}">${n}ª opção</span>` : '<span class="small">fora dos clusters dele</span>';
-  let h = '<thead><tr><th>Linha</th><th>Rota</th><th>Cluster</th><th>Modal</th><th style="min-width:300px">Motorista sugerido</th><th>Prioridade</th><th>Disponibilidade</th></tr></thead><tbody>';
+  const cop = S.sugCopied || {};
+  const ncop = routes.filter(rt => cop[rt.k]).length;
+  $('#sugCopiedCnt').textContent = ncop ? `✓ ${ncop} linha(s) já copiada(s)` : '';
+  let h = '<thead><tr><th>Linha</th><th>Rota</th><th>Cluster</th><th>Modal</th><th>Copiar</th><th style="min-width:300px">Motorista sugerido</th><th>Prioridade</th><th>Disponibilidade</th></tr></thead><tbody>';
   for (const rt of routes) {
-    const base = `<td class="ln">${rt.line}</td><td>${esc(rt.rota)}</td><td>${esc(rt.cl || '—')}</td><td>${esc(rt.modal)}</td>`;
-    if (rt.id) { h += `<tr class="s-fill">${base}<td colspan="3">Já tem motorista: ${esc(rt.id)} ${esc(rt.name)}</td></tr>`; continue; }
+    const a0 = asg.get(rt.k);
+    const btns = (rt.id || a0) ? `<button class="cp main" data-cp="both" data-k="${esc(rt.k)}" title="Copia ID e nome (caem em 2 colunas)">${cop[rt.k] ? '✓' : '📋'} ID+Nome</button><button class="cp" data-cp="id" data-k="${esc(rt.k)}">ID</button><button class="cp" data-cp="nome" data-k="${esc(rt.k)}">Nome</button>` : '';
+    const base = `<td class="ln">${rt.line}</td><td>${esc(rt.rota)}</td><td>${esc(rt.cl || '—')}</td><td>${esc(rt.modal)}</td><td class="cpc">${btns}</td>`;
+    const cc = cop[rt.k] ? ' copied' : '';
+    if (rt.id) { h += `<tr class="s-fill${cc}">${base}<td colspan="3">Já tem motorista: ${esc(rt.id)} ${esc(rt.name)}</td></tr>`; continue; }
     if (!rt.key) { h += `<tr class="s-none">${base}<td colspan="3">Não achei o cluster dessa linha na base.</td></tr>`; continue; }
     const a = asg.get(rt.k);
     const opts = cands.filter(r => modalOk(rt, r) && r.clKeys.includes(rt.key))
@@ -852,7 +877,7 @@ function renderSug() {
     sel += '</select>';
     const disp = a && dc >= 0 ? esc(String(BASE.rows[a.r.i][dc] || '').replace(/\n/g, ' / ')) : '';
     const cls = a ? (a.manual ? 's-man' : 's-ok') : 's-none';
-    h += `<tr class="${cls}">${base}<td>${sel}${!a ? `<div class="small">${opts.length ? 'Todos os candidatos já foram usados em outras rotas' : 'Ninguém disponível com esse cluster'}</div>` : ''}</td>` +
+    h += `<tr class="${cls}${cc}">${base}<td>${sel}${!a ? `<div class="small">${opts.length ? 'Todos os candidatos já foram usados em outras rotas' : 'Ninguém disponível com esse cluster'}</div>` : ''}</td>` +
          `<td>${a ? prioTag(a.rank) + (a.manual ? ' <span class="small">(escolha sua)</span>' : '') : ''}</td><td>${disp}</td></tr>`;
   }
   $('#sugTable').innerHTML = h + '</tbody>';
@@ -997,7 +1022,7 @@ async function applyNewBase(arr, meta) {
     const a = await ask('Planilha nova lida com ' + rows.length + ' motoristas.\n\nManter as cores e listas de hoje?', ['Sim', 'Não']);
     if (a === null) { renderInfo(); toast('Carregamento cancelado.'); return false; }
     if (a === 'Não') {
-      S.colors = {}; S.robo = ''; S.manual = ''; S.sel = []; S.colF = {}; S.sort = null; S.sugOv = {};
+      S.colors = {}; S.robo = ''; S.manual = ''; S.sel = []; S.colF = {}; S.sort = null; S.sugOv = {}; S.sugCopied = {};
       S.quick = Object.assign(DEF().quick, {hide: S.quick.hide});
       $('#taRobo').value = ''; $('#taManual').value = '';
     }
@@ -1116,19 +1141,39 @@ $('#sugTable').addEventListener('change', e => {
   S.sugOv[s.dataset.k] = s.value; save(); renderSug();
 });
 $('#btnSugReset').onclick = () => { S.sugOv = {}; save(); renderSug(); toast('Trocas manuais desfeitas.'); };
-function sugLines() {
-  const byLine = new Map(SUG.routes.map(rt => [rt.line, rt]));
-  return S.sugText.replace(/\s+$/, '').split(/\r?\n/).map((_, i) => {
-    const rt = byLine.get(i + 1); if (!rt) return '';
-    if (rt.id) return [rt.id, rt.name].join('\t');
-    const a = SUG.asg.get(rt.k); return a ? `${a.r.id}\t${a.r.name}` : '';
-  });
+function rowPair(rt) {
+  if (!rt) return null;
+  if (rt.id) return {id: rt.id, name: rt.name};
+  const a = SUG.asg.get(rt.k); return a ? {id: a.r.id, name: a.r.name} : null;
 }
-$('#btnSugCopy').onclick = async () => {
+const fmtPair = (p, mode) => !p ? '' : mode === 'id' ? p.id : mode === 'nome' ? p.name : `${p.id}\t${p.name}`;
+function sugLines(mode = 'both') {
+  const byLine = new Map(SUG.routes.map(rt => [rt.line, rt]));
+  return S.sugText.replace(/\s+$/, '').split(/\r?\n/).map((_, i) => fmtPair(rowPair(byLine.get(i + 1)), mode));
+}
+async function sugCopyAll(mode) {
   if (!SUG || !SUG.routes.length) { toast('Cole as rotas primeiro.', true); return; }
-  const n = [...SUG.asg.values()].filter(Boolean).length;
-  if (await copyText(sugLines().join('\n'))) toast(`Sugestão copiada (${mot(n)}). Cole na coluna ID da planilha.`);
-};
+  const n = SUG.routes.filter(rt => rowPair(rt)).length;
+  if (!await copyText(sugLines(mode).join('\n'))) { toast('Não consegui copiar.', true); return; }
+  S.sugCopied = S.sugCopied || {};
+  SUG.routes.forEach(rt => { if (rowPair(rt)) S.sugCopied[rt.k] = 1; });
+  save(); renderSug();
+  toast(`${mot(n)} copiado(s) (${mode === 'id' ? 'só IDs' : mode === 'nome' ? 'só nomes' : 'ID + nome'}). Cole na planilha.`);
+}
+$('#btnSugCopy').onclick = () => sugCopyAll('both');
+$('#sugBulk').addEventListener('click', e => { const b = e.target.closest('[data-bulk]'); if (b) sugCopyAll(b.dataset.bulk); });
+$('#btnSugUncopy').onclick = () => { S.sugCopied = {}; save(); renderSug(); };
+$('#sugTable').addEventListener('click', async e => {
+  const b = e.target.closest('.cp'); if (!b || !SUG) return;
+  const rt = SUG.routes.find(x => x.k === b.dataset.k), p = rowPair(rt); if (!p) return;
+  if (!await copyText(fmtPair(p, b.dataset.cp))) { toast('Não consegui copiar.', true); return; }
+  S.sugCopied = S.sugCopied || {}; S.sugCopied[rt.k] = 1; save();
+  const tr = b.closest('tr'); tr.classList.add('copied');
+  const m = tr.querySelector('.cp.main'); if (m) m.textContent = '✓ ID+Nome';
+  const ncop = SUG.routes.filter(x => S.sugCopied[x.k]).length;
+  $('#sugCopiedCnt').textContent = `✓ ${ncop} linha(s) já copiada(s)`;
+  toast(`Linha ${rt.line} copiada: ${fmtPair(p, b.dataset.cp).replace('\t', ' · ')}`);
+});
 $('#btnSugMark').onclick = async () => {
   if (!SUG) return;
   const list = [...SUG.asg.entries()].filter(([, a]) => a);
