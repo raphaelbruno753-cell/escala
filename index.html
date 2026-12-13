@@ -205,7 +205,8 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
     <button data-tab="sug">Escala Sugerida</button>
   </nav>
   <div class="sp"></div>
-  <span class="small" id="savedInfo">Salvo automaticamente neste navegador</span>
+  <span class="small" id="savedInfo">Salvo para o link atual · link novo zera tudo</span>
+  <button class="btn" id="btnUndo" disabled title="Nada para desfazer">↶ Desfazer</button>
   <button class="btn" id="btnNovoDia" title="Apaga base, listas e cores">🗓 Novo dia</button>
 </header>
 <main>
@@ -395,6 +396,42 @@ function saveBase() {
   catch (e) { toast('A base é grande demais para ficar salva; ela vale até fechar a aba.', true); }
 }
 window.addEventListener('beforeunload', saveNow);
+
+/* ===================== desfazer ===================== */
+const UK = ['robo', 'manual', 'colors', 'sel', 'colF', 'sort', 'quick', 'sugText', 'sugOv', 'sugCopied', 'sugMarked', 'sugDate', 'sugDateDay', 'sugModal', 'dupText'];
+const UNDO = [];
+let undoHold = false; // ação composta: só o primeiro passo entra no histórico
+const snap = () => JSON.stringify(UK.map(k => S[k]));
+function pushUndo(label) {
+  if (undoHold) return;
+  const s = snap();
+  if (UNDO.length && UNDO[UNDO.length - 1].s === s) { UNDO[UNDO.length - 1].label = label; return; }
+  UNDO.push({s, label}); if (UNDO.length > 60) UNDO.shift();
+  updUndo();
+}
+function updUndo() {
+  const b = $('#btnUndo'); if (!b) return;
+  const last = UNDO[UNDO.length - 1];
+  b.disabled = !UNDO.length;
+  b.title = last ? `Desfazer: ${last.label} (Ctrl+Z)` : 'Nada para desfazer';
+}
+function undo() {
+  const cur = snap();
+  let u; do { u = UNDO.pop(); } while (u && u.s === cur);
+  if (!u) { updUndo(); toast('Nada para desfazer.'); return; }
+  JSON.parse(u.s).forEach((v, i) => S[UK[i]] = v);
+  $('#taRobo').value = S.robo; $('#taManual').value = S.manual; $('#taSug').value = S.sugText; $('#taDup').value = S.dupText; $('#q').value = S.quick.q || '';
+  save(); renderEscala(); refreshLinks(); renderAll(); renderSug(); renderDup();
+  updUndo(); toast('↶ Desfeito: ' + u.label);
+}
+const linkId = u => { const p = parseLink(u); return p ? p.id + '#' + p.gid : String(u || '').trim(); };
+// zera o trabalho do dia (cores, listas, sugestões), mantendo só as preferências de tela
+function resetWork() {
+  Object.assign(S, {colors: {}, robo: '', manual: '', sel: [], colF: {}, sort: null, sugText: '', sugOv: {}, sugCopied: {}, sugMarked: {}, dupText: ''});
+  S.quick = Object.assign(DEF().quick, {hide: S.quick.hide});
+  $('#taRobo').value = $('#taManual').value = $('#taSug').value = $('#taDup').value = $('#q').value = '';
+  UNDO.length = 0; updUndo();
+}
 
 /* ===================== toast / modal ===================== */
 function toast(msg, err) {
@@ -1065,19 +1102,14 @@ async function applyNewBase(arr, meta) {
   if (keep.includes(false)) { H = H.filter((_, i) => keep[i]); rows = rows.map(r => r.filter((_, i) => keep[i])); }
   if (!rows.length) { renderInfo('Achei o cabeçalho, mas nenhuma linha de motorista.', 'err'); return false; }
 
-  const had = BASE || Object.keys(S.colors).length || S.robo.trim() || S.manual.trim();
-  if (had) {
-    const a = await ask('Planilha nova lida com ' + rows.length + ' motoristas.\n\nManter as cores e listas de hoje?', ['Sim', 'Não']);
-    if (a === null) { renderInfo(); toast('Carregamento cancelado.'); return false; }
-    if (a === 'Não') {
-      S.colors = {}; S.robo = ''; S.manual = ''; S.sel = []; S.colF = {}; S.sort = null; S.sugOv = {}; S.sugCopied = {}; S.sugMarked = {};
-      S.quick = Object.assign(DEF().quick, {hide: S.quick.hide});
-      $('#taRobo').value = ''; $('#taManual').value = '';
-    }
-  }
+  // mesmo link (atualizar a planilha): mantém o trabalho. Link novo ou outra base: zera tudo.
+  const sameLink = !!(meta.link && BASE && BASE.link && linkId(BASE.link) === linkId(meta.link));
+  const reset = !sameLink;
+  if (reset) resetWork();
   BASE = {headers: H, rows, loadedAt: Date.now(), source: meta.source, link: meta.link || ''};
   saveBase(); buildD(); renderEscala(); refreshLinks(); save(); renderAll();
-  toast(`${rows.length} motoristas carregados`);
+  toast(sameLink ? `Planilha atualizada (${rows.length} motoristas) — suas marcações foram mantidas`
+                 : `${rows.length} motoristas carregados — base nova, tudo zerado`);
   return true;
 }
 let XLSX_P = null;
@@ -1138,6 +1170,7 @@ async function copySelected() {
   toast(`${mot(rows.length)} copiado${rows.length === 1 ? '' : 's'}`);
   const a = await ask(`${mot(rows.length)} copiado${rows.length === 1 ? '' : 's'}.\n\nMarcar como escalados?\n(pinta de verde e adiciona em "Escalados manualmente")`, ['Sim', 'Não']);
   if (a !== 'Sim') return;
+  pushUndo(`marcar ${mot(rows.length)} como escalados`);
   const have = parseList(S.manual).map(enrich);
   const add = rows.filter(r => !have.some(e => same(e, r))).map(r => `${r.id}\t${r.name}`);
   rows.forEach(r => S.colors[r.key] = 1);
@@ -1205,6 +1238,7 @@ $('#sugDate').addEventListener('change', e => {
 $('#sugModal').addEventListener('change', e => { S.sugModal = e.target.checked; save(); renderSug(); });
 $('#sugTable').addEventListener('change', e => {
   const s = e.target.closest('select.pick'); if (!s) return;
+  pushUndo('troca de motorista na sugestão');
   S.sugOv = S.sugOv || {}; S.sugMarked = S.sugMarked || {};
   const k0 = s.dataset.k, old = SUG && SUG.asg.get(k0);
   // se o escolhido estava fixo em outra linha, libera aquela linha
@@ -1267,9 +1301,11 @@ $('#sugTable').addEventListener('click', async e => {
   const b = e.target.closest('.cp'); if (!b || !SUG) return;
   const rt = SUG.routes.find(x => x.k === b.dataset.k), p = rowPair(rt); if (!p) return;
   if (!await copyText(fmtPair(p, b.dataset.cp))) { toast('Não consegui copiar.', true); return; }
+  pushUndo(`copiar/escalar linha ${rt.line}`); undoHold = true;
   setSugSel(rt.k, true);
   const a = !rt.id && SUG.asg.get(rt.k);
   const n = a ? markSug([[rt.k, a]]) : 0;
+  undoHold = false;
   toast(`Linha ${rt.line} copiada: ${fmtPair(p, b.dataset.cp).replace('\t', ' · ')}${n ? ' — marcado como escalado (verde)' : ''}`);
 });
 $('#btnSugMark').onclick = async () => {
@@ -1284,6 +1320,7 @@ $('#btnSugMark').onclick = async () => {
 function markSug(list) {
   list = list.filter(([, a]) => a && !a.marked);
   if (!list.length) return 0;
+  pushUndo(list.length === 1 ? `escalar ${list[0][1].r.name}` : `escalar ${mot(list.length)} da sugestão`);
   S.sugMarked = S.sugMarked || {};
   const have = parseList(S.manual).map(enrich);
   const add = [];
@@ -1318,7 +1355,7 @@ $('#btnClear').onclick = async () => {
 $('#btnNovoDia').onclick = async () => {
   if (await ask('Começar um NOVO DIA?\n\nIsso apaga a base carregada, as duas listas e todas as cores.', ['Apagar e começar', 'Cancelar']) !== 'Apagar e começar') return;
   const keep = {colW: S.colW, fmt: S.fmt, take: S.take, tab: S.tab, quick: Object.assign(DEF().quick, {hide: S.quick.hide})};
-  S = Object.assign(DEF(), keep); BASE = null; saveBase(); saveNow();
+  S = Object.assign(DEF(), keep); BASE = null; saveBase(); saveNow(); UNDO.length = 0; updUndo();
   $('#taRobo').value = $('#taManual').value = $('#taSug').value = $('#taDup').value = ''; $('#link').value = '';
   buildD(); renderEscala(); renderAll();
   toast('Pronto! Tudo limpo para o novo dia.');
@@ -1400,7 +1437,7 @@ grid.addEventListener('mousedown', e => {
   if (fb) { e.preventDefault(); FM && FM._c === fb.dataset.c ? closeFM() : (openFM(+fb.dataset.c, fb), FM._c = fb.dataset.c); return; }
   if (e.button !== 0 || brush === null || e.target.matches('input')) return;
   const tr = e.target.closest('tbody tr'); if (!tr) return;
-  e.preventDefault(); painting = true; paintRow(tr);
+  e.preventDefault(); pushUndo('pintura com o pincel'); painting = true; paintRow(tr);
 });
 grid.addEventListener('mouseover', e => { if (painting) paintRow(e.target.closest('tbody tr')); });
 document.addEventListener('mouseup', () => {
@@ -1440,6 +1477,7 @@ async function setDriverStatus(r, st, quiet) {
     const why = r.isRobo ? 'O ROBÔ JÁ CHAMOU esse motorista.' : 'Ele está marcado como NÃO ESCALAR (vermelho).';
     if (await ask(`${r.id} · ${r.name}\n\n${why}\nEscalar mesmo assim?`, ['Escalar', 'Cancelar']) !== 'Escalar') return;
   }
+  if (!quiet) pushUndo(`${r.name || r.id}: ${{1: 'escalar', 2: 'reserva', 3: 'não escalar', 4: 'ligar', 0: 'tirar cor'}[st]}`);
   if (st) S.colors[r.key] = st; else delete S.colors[r.key];
   syncManual([r], st);
   if (st === 1 && r.isRobo && !parseList(S.manual).map(enrich).some(e => same(e, r)))
@@ -1485,6 +1523,31 @@ $('#btnTake').onclick = () => {
 };
 $('#fmt').value = S.fmt; $('#fmt').addEventListener('change', e => { S.fmt = e.target.value; save(); });
 $('#btnCopySel').onclick = copySelected;
+
+/* ---------- desfazer: guarda o estado antes de cada ação ---------- */
+const UNDO_CLICK = [
+  ['#btnSugReset', 'desfazer trocas manuais'], ['#btnSugUncopy', 'limpar seleção da sugestão'], ['#btnSugSelAll', 'selecionar todos da sugestão'],
+  ['#btnRemDup', 'remover duplicados'], ['#btnClear', 'limpar listas'], ['#btnSelVis', 'selecionar visíveis'], ['#btnSelClear', 'limpar seleção'],
+  ['#btnTake', 'pegar os primeiros'], ['#btnDupClear', 'limpar lista de duplicados'], ['#btnClrF', 'limpar filtros'],
+  ['.quick .chip', 'filtro'], ['.fmenu [data-a]', 'filtro/ordem da coluna']];
+const UNDO_CHANGE = [['#sugDate', 'data da sugestão'], ['#sugModal', 'respeitar modal'], ['#hide', 'esconder robô'],
+  ['#grid input[type=checkbox]', 'seleção'], ['#sugTable .sk', 'seleção da sugestão']];
+document.addEventListener('click', e => { for (const [s, l] of UNDO_CLICK) if (e.target.closest(s)) { pushUndo(l); break; } }, true);
+document.addEventListener('change', e => { for (const [s, l] of UNDO_CHANGE) if (e.target.closest(s)) { pushUndo(l); break; } }, true);
+// digitação nas caixas de texto: um passo a cada pausa
+let lastType = 0;
+const TA_NAMES = {taRobo: 'lista Robô chamou', taManual: 'lista Escalados manualmente', taSug: 'rotas coladas', taDup: 'lista de duplicados'};
+document.addEventListener('beforeinput', e => {
+  const n = TA_NAMES[e.target.id]; if (!n) return;
+  if (Date.now() - lastType > 1500) pushUndo('edição: ' + n);
+  lastType = Date.now();
+}, true);
+$('#btnUndo').onclick = undo;
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+  if ($('#modal').classList.contains('on') || (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]'))) return; // nas caixas de texto vale o Ctrl+Z normal
+  e.preventDefault(); undo();
+});
 
 /* ===================== início ===================== */
 $('#taRobo').value = S.robo; $('#taManual').value = S.manual;
