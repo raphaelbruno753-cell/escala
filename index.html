@@ -98,6 +98,14 @@ details.planb summary::-webkit-details-marker{display:none}
 #fmt{font:inherit;padding:4px;border:1px solid var(--bd);border-radius:6px}
 #brushInfo{font-size:12px;color:#b3361d;font-weight:600}
 .gridwrap{flex:1;min-height:0;overflow:auto;background:#fff;position:relative}
+#btnBig{font-weight:700}
+#bigInfo{display:none;font-size:12px;color:var(--mut)}
+#v-disp.big .loadbar,#v-disp.big .quick{display:none}
+#v-disp.big .toolbar>:not(.keep){display:none}
+#v-disp.big #bigInfo{display:inline}
+#v-disp.big .toolbar{padding:3px 10px}
+body.bigmode header{padding-top:2px;padding-bottom:2px}
+body.bigmode .tabs button{padding:5px 12px}
 .gridwrap.brushing tbody{cursor:cell}
 .gridwrap.brushing{user-select:none}
 table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12px}
@@ -256,6 +264,8 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
     <div class="qrow cl" id="clchips"></div>
   </div>
   <div class="toolbar">
+    <button class="btn sm keep" id="btnBig" title="Esconde as barras de cima para a tabela ocupar a tela (clique de novo para voltar)">⛶ Tabela grande</button>
+    <span class="keep" id="bigInfo"></span>
     <span class="small"><b>Pintar:</b></span>
     <span id="pal" style="display:contents">
       <button class="pb" data-b="1"><i class="dot d1"></i>Escalado <kbd>1</kbd></button>
@@ -264,18 +274,18 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
       <button class="pb" data-b="4"><i class="dot d4"></i>Ligar/confirmar <kbd>4</kbd></button>
       <button class="pb" data-b="0"><i class="dot d0"></i>Sem cor <kbd>0</kbd></button>
     </span>
-    <span id="brushInfo"></span>
+    <span id="brushInfo" class="keep"></span>
     <div class="sep"></div>
     <button class="btn sm" id="btnSelVis">Selecionar visíveis</button>
     <span class="small">Pegar os primeiros</span><input type="number" id="takeN" min="1" value="5"><button class="btn sm" id="btnTake">Selecionar</button>
     <button class="btn sm" id="btnSelClear">Limpar seleção</button>
     <div class="sep"></div>
-    <select id="fmt" title="Formato da cópia">
+    <select id="fmt" class="keep" title="Formato da cópia">
       <option value="tab">ID [tab] Nome</option>
       <option value="id">Só ID</option>
       <option value="dash">ID - Nome</option>
     </select>
-    <button class="btn pri sm" id="btnCopySel">📋 Copiar selecionados (<span id="selCnt">0</span>)</button>
+    <button class="btn pri sm keep" id="btnCopySel">📋 Copiar selecionados (<span id="selCnt">0</span>)</button>
   </div>
   <div class="gridwrap" id="gridwrap">
     <table class="grid" id="grid"></table>
@@ -628,7 +638,7 @@ function cellHtml(r, c, j, nSt) {
     return `<td class="${cls} pick${c === D.idC ? ' idc' : ''}" title="Clique para escalar / reserva / não escalar">${tags}${esc(txt)}</td>`;
   }
   if (c === D.idC) return `<td class="${cls} idc pick" title="Clique para escalar / reserva / não escalar">${esc(r.id)}</td>`;
-  if (D.dateSet.has(c)) return `<td class="dt ${r.dc[c].type} ${cls}">${esc(raw)}</td>`;
+  if (D.dateSet.has(c)) return `<td class="dt ${r.dc[c].type} ${cls}" title="${esc(raw)}">${esc(raw.replace(/pending\s+availability\s+confirmation/gi, 'Pending'))}</td>`;
   if (c === D.clC) { const t = r.clLabels.join(', '); return `<td class="${cls}" title="${esc(t)}">${esc(t)}</td>`; }
   return `<td class="${cls}" title="${esc(raw)}">${esc(raw)}</td>`;
 }
@@ -663,7 +673,7 @@ function renderGrid() {
   g.innerHTML = h + parts.join('') + '</tbody>';
   if (!vis.length) g.insertAdjacentHTML('beforeend', `<tbody><tr><td colspan="${cols.length + 1}" class="muted" style="padding:14px">Nenhum motorista com esses filtros.</td></tr></tbody>`);
   $('#visCnt').textContent = `${vis.length} de ${D.rows.length} motoristas`;
-  updSel();
+  updSel(); applyBig();
 }
 function renderQuick() {
   const q = S.quick;
@@ -1109,7 +1119,16 @@ function setTab(t) {
   if (t === 'disp' && paintDirty) { paintDirty = false; renderQuick(); renderGrid(); }
   if (t === 'sug') renderSug();
   if (t === 'dup') renderDup();
+  applyBig();
 }
+function applyBig() {
+  $('#v-disp').classList.toggle('big', !!S.big);
+  document.body.classList.toggle('bigmode', !!S.big && S.tab === 'disp');
+  $('#btnBig').textContent = S.big ? '⇱ Mostrar filtros' : '⛶ Tabela grande';
+  const nf = Object.keys(S.colF).length + ['cl', 'veh', 'nd', 'cor'].reduce((a, g) => a + S.quick[g].length, 0) + (S.quick.q ? 1 : 0);
+  $('#bigInfo').textContent = ($('#visCnt').textContent || '') + (nf ? ` · ${nf} filtro(s) ativo(s)` : '');
+}
+$('#btnBig').onclick = () => { S.big = !S.big; save(); applyBig(); };
 const TABS = ['escala', 'disp', 'dup', 'sug'];
 let paintDirty = false;
 $$('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
