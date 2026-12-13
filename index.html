@@ -80,6 +80,14 @@ details.planb summary::-webkit-details-marker{display:none}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;border:1px solid rgba(0,0,0,.25);vertical-align:-1px;margin-right:3px}
 .d1{background:#5bbf6f}.d2{background:#f5c518}.d3{background:#e8584a}.d4{background:#5b95f0}.d0{background:#fff}
 #visCnt{margin-left:auto;font-size:13px}
+#grid td.pick{cursor:pointer;text-decoration:underline dotted #bbb;text-underline-offset:3px}
+#grid td.pick:hover{outline:2px solid var(--acc);outline-offset:-2px}
+.amenu{position:fixed;z-index:60;background:#fff;border:1px solid var(--bd);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:6px;min-width:220px}
+.amenu .hd{font-size:12px;color:#666;padding:4px 8px 6px;border-bottom:1px solid var(--bd);margin-bottom:4px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.amenu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:none;padding:7px 8px;border-radius:5px;font:inherit;font-size:13px;cursor:pointer}
+.amenu button:hover{background:#f1f3f4}
+.amenu button.on{font-weight:700}
+.amenu .sw{width:14px;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,.2)}
 .hidelab{font-size:12px;display:flex;align-items:center;gap:4px;margin-left:6px;cursor:pointer}
 .toolbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:5px 12px;background:#fafafa;border-bottom:1px solid var(--bd);flex:none}
 .pb{border:1px solid var(--bd);background:#fff;border-radius:6px;padding:3px 8px;font:inherit;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:4px}
@@ -241,7 +249,7 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
     <div class="qrow">
       <input id="q" type="search" placeholder="🔎 Buscar nome ou ID" autocomplete="off">
       <span id="qchips" style="display:contents"></span>
-      <label class="hidelab"><input type="checkbox" id="hide"> Esconder quem o robô chamou e quem já escalei</label>
+      <label class="hidelab"><input type="checkbox" id="hide"> Esconder quem o robô chamou</label>
       <button class="btn sm" id="btnClrF">Limpar filtros</button>
       <b id="visCnt"></b>
     </div>
@@ -575,7 +583,7 @@ function activeColF() {
 function passes(r, ex, act, qn) {
   const q = S.quick;
   if (qn && !r.search.includes(qn)) return false;
-  if (q.hide && (r.isRobo || r.isEsc)) return false;
+  if (q.hide && r.isRobo) return false;
   if (q.cl.length && !r.clKeys.some(k => q.cl.includes(k))) return false;
   if (q.veh.length && !q.veh.includes(r.veh)) return false;
   if (q.nd.length && !q.nd.includes(r.nd)) return false;
@@ -617,9 +625,9 @@ function cellHtml(r, c, j, nSt) {
   if (c === D.nameC || (D.nameC < 0 && c === D.idC)) {
     const tags = (r.isRobo ? '<span class="tag robo">ROBÔ</span>' : '') + (r.isEsc ? '<span class="tag esc">ESCALADO</span>' : '');
     const txt = c === D.idC ? r.id : r.name;
-    return `<td class="${cls}${c === D.idC ? ' idc' : ''}" title="${esc(txt)}">${tags}${esc(txt)}</td>`;
+    return `<td class="${cls} pick${c === D.idC ? ' idc' : ''}" title="Clique para escalar / reserva / não escalar">${tags}${esc(txt)}</td>`;
   }
-  if (c === D.idC) return `<td class="${cls} idc">${esc(r.id)}</td>`;
+  if (c === D.idC) return `<td class="${cls} idc pick" title="Clique para escalar / reserva / não escalar">${esc(r.id)}</td>`;
   if (D.dateSet.has(c)) return `<td class="dt ${r.dc[c].type} ${cls}">${esc(raw)}</td>`;
   if (c === D.clC) { const t = r.clLabels.join(', '); return `<td class="${cls}" title="${esc(t)}">${esc(t)}</td>`; }
   return `<td class="${cls}" title="${esc(raw)}">${esc(raw)}</td>`;
@@ -1316,6 +1324,45 @@ grid.addEventListener('change', e => {
   const tr = e.target.closest('tbody tr'); if (!tr) return;
   setSel([tr.dataset.k], e.target.checked); tr.classList.toggle('sel', e.target.checked); updSel();
 });
+
+// clique no nome/ID: menu Escalar / Reserva / Não escalar
+let AM = null;
+function closeAM() { if (AM) { AM.remove(); AM = null; } }
+function setDriverStatus(r, st) {
+  const lines = S.manual.split(/\r?\n/);
+  const inManual = parseList(S.manual).map(enrich).filter(e => same(e, r)).map(e => e.line);
+  if (st === 1) {
+    S.colors[r.key] = 1;
+    if (!inManual.length) S.manual = S.manual.replace(/\s+$/, '') + (S.manual.trim() ? '\n' : '') + `${r.id}\t${r.name}`;
+  } else {
+    if (st) S.colors[r.key] = st; else delete S.colors[r.key];
+    if (inManual.length) { const drop = new Set(inManual); S.manual = lines.filter((_, i) => !drop.has(i + 1)).join('\n'); }
+  }
+  $('#taManual').value = S.manual;
+  save(); renderEscala(); refreshLinks(); renderQuick(); renderGrid();
+  const lab = {1: 'escalado (verde)', 2: 'reserva (amarelo)', 3: 'não escalar (vermelho)', 0: 'sem cor'}[st];
+  toast(`${r.name || r.id}: ${lab}`);
+}
+grid.addEventListener('click', e => {
+  if (brush !== null) return;
+  const td = e.target.closest('td.pick'); if (!td) return;
+  const tr = td.closest('tr'), r = D && D.rows.find(x => x.key === tr.dataset.k); if (!r) return;
+  closeAM();
+  const cur = S.colors[r.key] || 0;
+  const opt = (st, sw, txt) => `<button data-st="${st}" class="${cur === st ? 'on' : ''}"><i class="sw" style="background:${sw}"></i>${txt}${cur === st ? ' ✓' : ''}</button>`;
+  AM = document.createElement('div'); AM.className = 'amenu';
+  AM.innerHTML = `<div class="hd">${esc(r.id)} · ${esc(r.name)}</div>` +
+    opt(1, '#5bbf6f', 'Escalar e pintar') + opt(2, '#f5c518', 'Deixar reserva') + opt(3, '#e8584a', 'Não escalar') + opt(0, '#fff', 'Tirar cor');
+  document.body.appendChild(AM);
+  const b = AM.getBoundingClientRect();
+  AM.style.left = Math.min(e.clientX, innerWidth - b.width - 8) + 'px';
+  AM.style.top = Math.min(e.clientY + 6, innerHeight - b.height - 8) + 'px';
+  AM.addEventListener('click', ev => { const bt = ev.target.closest('[data-st]'); if (!bt) return; closeAM(); setDriverStatus(r, +bt.dataset.st); });
+  e.stopPropagation();
+});
+document.addEventListener('click', e => { if (AM && !AM.contains(e.target)) closeAM(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAM(); });
+window.addEventListener('scroll', e => { if (AM && !AM.contains(e.target)) closeAM(); }, true);
 
 // seleção / cópia
 $('#btnSelVis').onclick = () => { if (!D) return; setSel(D.vis.map(r => r.key), true); renderGrid(); };
