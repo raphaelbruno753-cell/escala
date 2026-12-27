@@ -192,6 +192,23 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
 .res .cpc input{width:16px;height:16px;vertical-align:-3px;margin-right:6px;cursor:pointer}
 .prio{display:inline-block;font-weight:700;font-size:11px;padding:1px 7px;border-radius:10px;color:#fff;background:#188038}
 .prio.p2{background:#7cb342}.prio.p3{background:#f29900}.prio.p4{background:#e8710a}
+.res tr.s-cad td{background:#f1e6fb}.res tr.s-cad td.ln{box-shadow:inset 4px 0 0 #8430ce}
+.tag.cad{background:#8430ce;color:#fff}
+.cadbox{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}
+.cp.go{background:#8430ce;border-color:#8430ce;color:#fff;font-weight:700}
+.tel{color:#137333;font-weight:600;text-decoration:none;white-space:nowrap}
+.tel:hover{text-decoration:underline}
+.mods{display:flex;gap:5px;flex-wrap:wrap}
+.at{font-family:Consolas,monospace;font-size:12px;white-space:nowrap}
+#v-cad{overflow:auto}
+#taCad{height:24vh;min-height:130px}
+.cadsearch{width:100%;font:inherit;font-size:15px;padding:9px 12px;border:2px solid #f6a58f;border-radius:8px;margin:12px 0 8px}
+#cadTable td[contenteditable]{cursor:text}
+#cadTable td[contenteditable]:hover{background:#fff8e6}
+#cadTable td[contenteditable]:focus{outline:2px solid #f6a58f;background:#fff}
+header{flex-wrap:wrap;gap:4px 14px}.tabs{flex-wrap:wrap}.tabs button{white-space:nowrap}
+@media (max-width:1250px){.tabs button{padding:6px 9px}}
+@media (max-width:1500px){#savedInfo{display:none}}
 @media (max-width:900px){.two{grid-template-columns:1fr}.sugtop{flex-direction:column}.sugopt{width:auto}}
 </style>
 </head>
@@ -199,6 +216,7 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
 <header>
   <div class="brand">🚚 Escala &amp; Disponibilidade</div>
   <nav class="tabs">
+    <button data-tab="cad">Cadastro de Motoristas</button>
     <button data-tab="escala">Verificar Escala</button>
     <button data-tab="disp">Base de Disponibilidade</button>
     <button data-tab="dup">Identificar Duplicados</button>
@@ -210,6 +228,34 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
   <button class="btn" id="btnNovoDia" title="Apaga base, listas e cores">🗓 Novo dia</button>
 </header>
 <main>
+<!-- ================= CADASTRO ================= -->
+<section class="view" id="v-cad">
+  <div class="pad">
+    <div class="two">
+      <div class="box">
+        <div class="boxh"><b>➕ Novos motoristas ou informações novas</b></div>
+        <textarea id="taCad" spellcheck="false" placeholder="Digite ou cole aqui: nome, ID, telefone e região (um motorista por linha)&#10;Ex.: 4737877  LUCIO PAULO DE JESUS JUSTINO  21 99999-9999  Badu, Itaipu"></textarea>
+        <div class="actions" style="margin:8px 0 0"><button class="btn pri" id="btnCadUpd">🔄 Atualizar cadastro</button></div>
+      </div>
+      <div class="box">
+        <div class="boxh"><b>📄 Subir PDF com o banco de motoristas</b></div>
+        <div class="small" style="margin-bottom:8px">O app lê nome, telefone, região e ID (se tiver) de cada linha do PDF. Também aceita Excel e CSV.</div>
+        <div class="actions"><label class="btn pri">📂 Escolher arquivo<input type="file" id="cadFile" accept=".pdf,.xlsx,.xls,.csv,.tsv,.txt" hidden></label></div>
+        <div id="cadInfo" class="small" style="white-space:pre-line"></div>
+        <span class="sp"></span>
+        <div class="small">O cadastro fica salvo só neste navegador e não é apagado quando você troca o link ou começa um novo dia. Para levar a outro computador, baixe a cópia e suba o arquivo lá.</div>
+        <div class="actions" style="margin:8px 0 0">
+          <button class="btn sm" id="btnCadDown">💾 Baixar cópia do cadastro</button>
+          <button class="btn sm" id="btnCadClear">🗑 Apagar todo o cadastro</button>
+        </div>
+      </div>
+    </div>
+    <input id="cadQ" class="cadsearch" type="search" autocomplete="off" placeholder="🔎 Pesquisar por nome, ID, telefone ou região">
+    <div class="small" id="cadCnt" style="margin-bottom:6px"></div>
+    <table class="res" id="cadTable"></table>
+  </div>
+</section>
+
 <!-- ================= ABA 1 ================= -->
 <section class="view" id="v-escala">
   <div class="pad">
@@ -327,12 +373,13 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
     <div class="sugtop">
       <div class="box" style="flex:1;min-width:0">
         <div class="boxh"><b>🛣 Rotas sem motorista</b><span class="small" id="sugCnt"></span></div>
-        <textarea id="taSug" spellcheck="false" placeholder="Cole aqui as linhas da planilha de expedição (selecione da coluna ROTA até MODAL e Ctrl+C) — ou só os clusters, um por linha.&#10;Ex.: Badu - z&#10;Linhas que já têm ID são mantidas e não recebem sugestão."></textarea>
+        <textarea id="taSug" spellcheck="false" placeholder="Cole aqui as linhas da planilha de expedição (selecione da coluna ROTA até MODAL e Ctrl+C, assim a rota e a AT aparecem aqui) — ou só os clusters, um por linha.&#10;Ex.: Badu - z&#10;Linhas que já têm ID são mantidas e não recebem sugestão."></textarea>
       </div>
       <div class="box sugopt">
         <b>Opções</b>
         <label>Disponibilidade da data <select id="sugDate"></select></label>
-        <label class="row"><input type="checkbox" id="sugModal"> Respeitar o modal (PASSEIO / MOTO)</label>
+        <div><div style="font-size:12.5px;margin-bottom:4px">Modais que eu quero escalar <span class="small">(pode marcar mais de um)</span></div><div class="mods" id="sugMods"></div></div>
+        <label class="row"><input type="checkbox" id="sugModal"> Motorista com o mesmo modal da rota</label>
         <div class="small">Fica fora da sugestão: quem o robô chamou, quem já está em "Escalados manualmente", quem já está numa linha colada, quem está pintado de verde ou vermelho na Base e quem não tem horário na data. Copiar uma sugestão já marca como escalado.</div>
         <div class="small" id="sugInfo"></div>
         <button class="btn pri" id="btnSugCopy">📋 Copiar sugestão (ID ⇥ Nome)</button>
@@ -377,7 +424,7 @@ const COLOR_NAMES = {1: 'Verde (Escalado)', 2: 'Amarelo (Reserva)', 3: 'Vermelho
 const LS = 'escalaDisp_v1';
 const DEF = () => ({tab: 'escala', robo: '', manual: '', colors: {}, sel: [], colF: {}, sort: null,
   quick: {cl: [], veh: [], nd: [], cor: [], q: '', hide: true}, colW: {}, fmt: 'tab', take: 5,
-  dupText: '', sugText: '', sugDate: '', sugModal: true, sugOv: {}, sugCopied: {}, sugMarked: {}});
+  dupText: '', sugText: '', sugDate: '', sugModal: true, sugOv: {}, sugCopied: {}, sugMarked: {}, sugMods: [], sugNo: {}});
 let S;
 try { S = Object.assign(DEF(), JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) { S = DEF(); }
 S.quick = Object.assign(DEF().quick, S.quick || {});
@@ -398,7 +445,7 @@ function saveBase() {
 window.addEventListener('beforeunload', saveNow);
 
 /* ===================== desfazer ===================== */
-const UK = ['robo', 'manual', 'colors', 'sel', 'colF', 'sort', 'quick', 'sugText', 'sugOv', 'sugCopied', 'sugMarked', 'sugDate', 'sugDateDay', 'sugModal', 'dupText'];
+const UK = ['robo', 'manual', 'colors', 'sel', 'colF', 'sort', 'quick', 'sugText', 'sugOv', 'sugCopied', 'sugMarked', 'sugDate', 'sugDateDay', 'sugModal', 'dupText', 'sugMods', 'sugNo'];
 const UNDO = [];
 let undoHold = false; // ação composta: só o primeiro passo entra no histórico
 const snap = () => JSON.stringify(UK.map(k => S[k]));
@@ -419,7 +466,7 @@ function undo() {
   const cur = snap();
   let u; do { u = UNDO.pop(); } while (u && u.s === cur);
   if (!u) { updUndo(); toast('Nada para desfazer.'); return; }
-  JSON.parse(u.s).forEach((v, i) => S[UK[i]] = v);
+  JSON.parse(u.s).forEach((v, i) => { if (v !== null) S[UK[i]] = v; else S[UK[i]] = DEF()[UK[i]] ?? null; });
   $('#taRobo').value = S.robo; $('#taManual').value = S.manual; $('#taSug').value = S.sugText; $('#taDup').value = S.dupText; $('#q').value = S.quick.q || '';
   save(); renderEscala(); refreshLinks(); renderAll(); renderSug(); renderDup();
   updUndo(); toast('↶ Desfeito: ' + u.label);
@@ -427,7 +474,7 @@ function undo() {
 const linkId = u => { const p = parseLink(u); return p ? p.id + '#' + p.gid : String(u || '').trim(); };
 // zera o trabalho do dia (cores, listas, sugestões), mantendo só as preferências de tela
 function resetWork() {
-  Object.assign(S, {colors: {}, robo: '', manual: '', sel: [], colF: {}, sort: null, sugText: '', sugOv: {}, sugCopied: {}, sugMarked: {}, dupText: ''});
+  Object.assign(S, {colors: {}, robo: '', manual: '', sel: [], colF: {}, sort: null, sugText: '', sugOv: {}, sugCopied: {}, sugMarked: {}, dupText: '', sugMods: [], sugNo: {}});
   S.quick = Object.assign(DEF().quick, {hide: S.quick.hide});
   $('#taRobo').value = $('#taManual').value = $('#taSug').value = $('#taDup').value = $('#q').value = '';
   UNDO.length = 0; updUndo();
@@ -463,18 +510,74 @@ async function copyText(t) {
 }
 
 /* ===================== ABA 1: listas ===================== */
+const isAT = c => /^AT\d{6,}[A-Z0-9]*$/i.test(c);
+// números que podem ser ID (4 a 9 dígitos), sem confundir com data, código AT ou telefone
+const idTokens = s => String(s).replace(/\bAT\d{6,}[A-Z0-9]*\b/gi, ' ').replace(/\b\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4}\b/g, ' ')
+  .replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').match(/(?<![A-Za-z0-9])\d{4,9}(?![A-Za-z0-9])/g) || [];
 function parseList(text) {
   const out = [];
-  String(text || '').split(/\r?\n/).forEach((raw, i) => {
-    const s = raw.replace(/\s+/g, ' ').trim();
+  String(text || '').split(/\r?\n/).forEach((raw0, i) => {
+    const raw = raw0.replace(/[\u200b-\u200f\u2060\ufeff]/g, '');
+    let s = raw.replace(/\s+/g, ' ').trim();
     if (!s) return;
-    const m = s.match(/(?:^|\D)(\d{6,8})(?!\d)/);
-    let id = '', name = s;
-    if (m) { id = m[1]; name = s.replace(id, ' '); }
+    const toks = idTokens(s);
+    const id = (D && toks.find(t => D.byId.has(t))) || toks.find(t => t.length > 4) || toks[0] || '';
+    let name;
+    const cells = raw.split('\t').map(c => c.trim());
+    if (cells.length >= 4) { // linha inteira da planilha: o nome é a célula depois do ID
+      const p = cells.indexOf(id);
+      name = (id && p >= 0 && cells.slice(p + 1).find(c => /[A-Za-zÀ-ú]{2}/.test(c) && !MODAIS.test(c) && !/^#/.test(c))) ||
+        cells.find(c => D && c && D.byNN.has(normName(c))) || '';
+      if (!id && !name && cells.some(isAT)) return; // rota ainda sem motorista
+      if (!name && !id) name = s;
+    } else name = id ? s.replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').replace(id, ' ') : s;
     name = name.replace(/^[\s,;\-–—|]+|[\s,;\-–—|]+$/g, '').replace(/\s+/g, ' ');
-    out.push({line: i + 1, id, name, nn: normName(name)});
+    out.push({line: i + 1, id, name, nn: normName(name), raw: s});
   });
   return out;
+}
+// quem da "pool" (base ou cadastro) está numa lista colada. sure = é a pessoa; amb = pode ser (também é bloqueada)
+const STOPW = new Set(['DA', 'DE', 'DO', 'DAS', 'DOS', 'E']);
+function lev2(a, b) { // distância de edição, só interessa até 2
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  let p = Array.from({length: b.length + 1}, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const c = [i]; let mn = i;
+    for (let j = 1; j <= b.length; j++) { c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (c[j] < mn) mn = c[j]; }
+    if (mn > 2) return 9;
+    p = c;
+  }
+  return p[b.length];
+}
+function matchList(list, pool) {
+  const byId = new Map(), byNN = new Map(), put = (m, k, p) => { const l = m.get(k); l ? l.push(p) : m.set(k, [p]); };
+  pool.forEach(p => { if (p.id) put(byId, p.id, p); if (p.nn) put(byNN, p.nn, p); });
+  const res = {sure: new Set(), amb: new Set(), ambL: [], miss: [], hits: []};
+  for (const e of list) {
+    const h = new Set(), add = l => (l || []).forEach(p => h.add(p));
+    idTokens(e.raw || '').forEach(t => add(byId.get(t)));
+    if (e.id) add(byId.get(e.id));
+    if (e.nn) add(byNN.get(e.nn));
+    // nome completo no meio da linha (mais de uma pessoa por linha, ou texto junto)
+    const L = ' ' + normName(e.raw || '') + ' ';
+    const inL = pool.filter(p => p.nn && p.nn.includes(' ') && L.includes(' ' + p.nn + ' '));
+    const all = [...h, ...inL];
+    inL.filter(p => !all.some(o => o.nn.length > p.nn.length && (' ' + o.nn + ' ').includes(' ' + p.nn + ' '))).forEach(p => h.add(p));
+    if (!h.size && e.nn) {
+      const t = e.nn.split(' ').filter(w => w.length > 1 && !STOPW.has(w) && !/\d/.test(w));
+      let l = t.length >= 2 ? pool.filter(p => p.nn && t.every(w => (' ' + p.nn + ' ').includes(' ' + w + ' '))) : [];
+      if (l.length === 1) h.add(l[0]);
+      else {
+        if (!l.length && e.nn.length >= 10) { // erro de digitação (até 2 letras)
+          const big = t.filter(w => w.length > 3);
+          l = pool.filter(p => p.nn && big.some(w => p.nn.includes(w)) && lev2(p.nn, e.nn) <= 2);
+        }
+        if (l.length) { l.forEach(p => res.amb.add(p)); res.ambL.push({e, l}); } else res.miss.push(e);
+      }
+    } else if (!h.size) res.miss.push(e);
+    h.forEach(p => res.sure.add(p)); res.hits.push(h);
+  }
+  return res;
 }
 function enrich(e) {
   if (!D) return e;
@@ -497,6 +600,10 @@ function analyze() {
   M.forEach(m => {
     m.dup = M.filter(o => o !== m && same(o, m)).map(o => o.line);
     m.robo = R.some(r => same(r, m));
+  });
+  const RM = D && matchList(R, D.rows), MM = D && matchList(M, D.rows);
+  M.forEach((m, i) => {
+    if (D && !m.robo) m.robo = [...MM.hits[i]].some(p => RM.sure.has(p));
     m.conf = [...M.filter(o => o !== m && conflict(o, m)).map(o => `linha ${o.line} (ID ${o.id})`),
               ...R.filter(r => conflict(r, m)).map(r => `robô linha ${r.line} (ID ${r.id})`)];
   });
@@ -504,7 +611,7 @@ function analyze() {
     r.dup = R.filter(o => o !== r && same(o, r)).map(o => o.line);
     r.conf = R.filter(o => o !== r && conflict(o, r)).map(o => o.line);
   });
-  A = {R, M};
+  A = {R, M, RM, MM};
   return A;
 }
 function renderEscala() {
@@ -571,7 +678,7 @@ function buildD() {
   const find = (...res) => { for (const re of res) { const i = H.findIndex(h => re.test(h)); if (i >= 0) return i; } return -1; };
   let idC = find(/driver\s*_?id/i, /^\s*id\s*$/i, /\bid\b/i);
   if (idC < 0) { // detecta coluna com números de 6-8 dígitos
-    idC = H.findIndex((_, c) => { const v = BASE.rows.slice(0, 50).map(r => r[c]); return v.length && v.filter(x => /^\d{6,8}$/.test(x)).length >= v.length * .7; });
+    idC = H.findIndex((_, c) => { const v = BASE.rows.slice(0, 50).map(r => r[c]); return v.length && v.filter(x => /^\d{4,9}$/.test(x)).length >= v.length * .7; });
   }
   const nameC = find(/driver\s*_?name/i, /^\s*(nome|name)\s*$/i, /nome|name/i);
   const clC = find(/cluster/i), vehC = find(/vehicle|ve[ií]culo/i), ndC = find(/new\s*_?driver|novo/i);
@@ -598,15 +705,11 @@ function buildD() {
   });
   D = {H, idC, nameC, clC, vehC, ndC, dateSet, rows, clusters, vehs, byId, byNN, vis: []};
 }
+// marca na base quem o robô chamou, quem está escalado e quem PODE ser um deles (nome parecido): todos ficam fora da sugestão
 function refreshLinks() {
-  if (!D) return;
-  const rid = new Set(), rnn = new Set(), mid = new Set(), mnn = new Set();
-  A.R.forEach(e => e.id ? rid.add(e.id) : e.nn && rnn.add(e.nn));
-  A.M.forEach(e => e.id ? mid.add(e.id) : e.nn && mnn.add(e.nn));
-  D.rows.forEach(r => {
-    r.isRobo = (r.id && rid.has(r.id)) || rnn.has(r.nn);
-    r.isEsc = (r.id && mid.has(r.id)) || mnn.has(r.nn);
-  });
+  if (!D || !A.RM) return;
+  const {RM, MM} = A;
+  D.rows.forEach(r => { r.isRobo = RM.sure.has(r); r.isEsc = MM.sure.has(r); r.maybeR = !r.isRobo && RM.amb.has(r); r.maybeM = !r.isEsc && MM.amb.has(r); });
 }
 
 /* ---------- filtros ---------- */
@@ -806,13 +909,20 @@ function parseRoutes(text) {
     const known = D ? cells.filter(c => c && D.clusters.has(clKey(clNorm(c)))) : [];
     let clCell = known.find(c => /-\s*z\s*$/i.test(c)) || known[0] || '';
     if (!clCell) clCell = cells.find(c => /-\s*z\s*$/i.test(c)) || (cells.filter(Boolean).length === 1 ? cells.find(Boolean) : '');
-    const rota = cells.find(c => /^[A-Z]{1,2}-\d+/i.test(c)) || '';
-    const modal = (cells.find(c => MODAIS.test(c)) || '').toUpperCase();
-    const idi = cells.findIndex(c => /^\d{6,8}$/.test(c));
+    const rota = cells.find(c => /^[A-Z]{1,2}-\d+/i.test(c) && !/^LRJ/i.test(c)) || '';
+    const at = cells.find(isAT) || '';
+    const modal = (cells.find(c => MODAIS.test(c)) || cells.find(c => c && D && D.vehs.has(c.toUpperCase())) || '').toUpperCase();
+    let idi = cells.findIndex(c => D && D.byId.has(c));
+    if (idi < 0) idi = cells.findIndex(c => /^\d{5,9}$/.test(c));
     let id = '', name = '';
     if (idi >= 0) { id = cells[idi]; name = cells.slice(idi + 1).find(c => c && !MODAIS.test(c) && !/^#/.test(c)) || ''; }
-    const cl = clNorm(clCell);
-    out.push({line: i + 1, k: (i + 1) + '|' + raw, cl, key: clKey(cl), rota, modal, id, name});
+    else if (D) { // linha que já tem o nome do motorista, mas sem o ID
+      const l = cells.map(c => c !== clCell && c.includes(' ') && D.byNN.get(normName(c))).find(Boolean);
+      if (l && l[0].id) { id = l[0].id; name = l[0].name; }
+    }
+    const cl = clNorm(clCell), nx = clCell ? cells[cells.indexOf(clCell) + 1] || '' : '';
+    const bairro = /^[A-Za-zÀ-ú .']{3,}$/.test(nx) && !MODAIS.test(nx) ? nx : '';
+    out.push({line: i + 1, k: (i + 1) + '|' + raw, cl, key: clKey(cl), bairro, rota, at, modal, id, name});
   });
   return out;
 }
@@ -833,29 +943,50 @@ function fillSugDates() {
   sel.innerHTML = hs.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('') + '<option value="*">Ignorar disponibilidade</option>';
   sel.value = S.sugDate;
 }
-const modalOk = (rt, r) => !S.sugModal || !rt.modal || !r.veh || r.veh === rt.modal;
+const modSel = r => !S.sugMods.length || !r.veh || S.sugMods.includes(r.veh);
+const modalOk = (rt, r) => modSel(r) && (!S.sugModal || !rt.modal || !r.veh || r.veh === rt.modal);
+// rota de um modal que não foi escolhido fica escondida (se o motorista precisa ter o mesmo modal da rota)
+const rtShown = rt => !S.sugMods.length || !S.sugModal || !rt.modal || S.sugMods.includes(rt.modal);
+const samePlace = (a, b) => { a = normName(clNorm(a)); b = normName(clNorm(b)); return !!a && !!b && (a === b || (a.length > 3 && b.length > 3 && ((' ' + a + ' ').includes(' ' + b + ' ') || (' ' + b + ' ').includes(' ' + a + ' ')))); };
+const regFor = (c, rt) => c.reg.find(g => samePlace(g, rt.cl) || samePlace(g, rt.bairro));
 let SUG = null;
 function computeSug() {
   analyze(); refreshLinks();
   const routes = parseRoutes(S.sugText);
-  if (!D) return {routes, cands: [], asg: new Map()};
+  if (!D) return {routes, cands: [], asg: new Map(), cadFor: () => [], ppl: []};
   const nsC = D.H.findIndex(h => /no\s*_?show/i.test(h)), dc = sugDateCol();
   const usedId = new Set(), usedNN = new Set();
-  [...A.R, ...A.M].forEach(e => e.id ? usedId.add(e.id) : e.nn && usedNN.add(e.nn));
-  routes.forEach(rt => rt.id && usedId.add(rt.id));
-  // verde (escalado) e vermelho (não usar) na Base também ficam de fora
-  const cands = D.rows.filter(r => r.id && !usedId.has(r.id) && !usedNN.has(r.nn) && S.colors[r.key] !== 3 && S.colors[r.key] !== 1 &&
-    (dc < 0 || (r.dc[dc] && r.dc[dc].type === 'ok')));
+  [...A.R, ...A.M].forEach(e => { e.id && usedId.add(e.id); e.nn && usedNN.add(e.nn); });
+  routes.forEach(rt => { rt.id && usedId.add(rt.id); const b = rt.id && D.byId.get(rt.id); if (b && b.nn) usedNN.add(b.nn); });
+  // robô chamou, escalados, verde (escalado) e vermelho (não usar) na Base ficam de fora — por ID OU por nome
+  routes.forEach(rt => { if (rt.id && rt.name) usedNN.add(normName(rt.name)); });
+  const seenId = new Set(), seenNN = new Set(); // a mesma pessoa repetida na base (ID ou nome) só conta uma vez
+  const cands = D.rows.filter(r => r.id && !r.isRobo && !r.isEsc && !r.maybeR && !r.maybeM && !usedId.has(r.id) && !(r.nn && usedNN.has(r.nn)) && S.colors[r.key] !== 3 && S.colors[r.key] !== 1 &&
+    (dc < 0 || (r.dc[dc] && r.dc[dc].type === 'ok'))).filter(r => {
+    if (seenId.has(r.id) || (r.nn && seenNN.has(r.nn))) return false;
+    seenId.add(r.id); r.nn && seenNN.add(r.nn); return true;
+  });
+  // cadastro: mesmas travas da base
+  const ppl = cadPeople(), CR = matchList(A.R, ppl), CM = matchList(A.M, ppl);
+  const cadBlockR = p => CR.sure.has(p) || CR.amb.has(p) || !!(p.base && (p.base.isRobo || p.base.maybeR));
+  const cadFree = ppl.filter(p => p.name && !cadBlockR(p) && !CM.sure.has(p) && !CM.amb.has(p) && !(p.base && (p.base.isEsc || p.base.maybeM)) &&
+    !(p.id && usedId.has(p.id)) && !usedNN.has(p.nn) && S.colors[p.key] !== 3 && S.colors[p.key] !== 1);
   cands.forEach(r => r.ns = nsC >= 0 ? (parseFloat(String(BASE.rows[r.i][nsC]).replace(',', '.')) || 0) : 0);
   const open = routes.filter(rt => !rt.id && rt.key);
   const asg = new Map(), taken = new Set(), ov = S.sugOv || (S.sugOv = {}), mk = S.sugMarked || (S.sugMarked = {});
   const roboId = new Set(), roboNN = new Set();
-  A.R.forEach(e => e.id ? roboId.add(e.id) : e.nn && roboNN.add(e.nn));
+  A.R.forEach(e => { e.id && roboId.add(e.id); e.nn && roboNN.add(e.nn); });
   routes.forEach(rt => rt.id && roboId.add(rt.id));
-  const inRobo = r => roboId.has(r.id) || roboNN.has(r.nn);
+  const inRobo = r => r.isRobo || r.maybeR || roboId.has(r.id) || !!(r.nn && roboNN.has(r.nn));
   for (const rt of open) {
     if (!(rt.k in ov)) continue;
     if (ov[rt.k] === '') { asg.set(rt.k, null); continue; }
+    if (ov[rt.k].startsWith('cad:')) { // escolhido do cadastro
+      const p = ppl.find(x => x.ov === ov[rt.k]);
+      const good = p && !taken.has(p.key) && !cadBlockR(p) && !(p.id && roboId.has(p.id)) && (mk[rt.k] ? S.colors[p.key] === 1 && (p.base || CM.sure.has(p)) : cadFree.includes(p));
+      if (!good) { delete ov[rt.k]; delete mk[rt.k]; continue; }
+      asg.set(rt.k, {r: p, rank: 0, manual: true, marked: !!mk[rt.k], cad: true}); taken.add(p.key); continue;
+    }
     const r = D.rows.find(x => x.key === ov[rt.k]);
     // escalado por aqui: só vale enquanto continuar verde; escolha sua: só vale se ninguém escalou ele em outro lugar
     const ok = r && !taken.has(r.key) && !inRobo(r) && (mk[rt.k] ? S.colors[r.key] === 1 : cands.includes(r));
@@ -863,7 +994,8 @@ function computeSug() {
     asg.set(rt.k, {r, rank: r.clKeys.indexOf(rt.key) + 1, manual: true, marked: !!mk[rt.k]}); taken.add(r.key);
   }
   const pairs = [];
-  for (const rt of open) {
+  const auto = open.filter(rtShown);
+  for (const rt of auto) {
     if (asg.has(rt.k)) continue;
     for (const r of cands) {
       if (taken.has(r.key) || !modalOk(rt, r)) continue;
@@ -881,7 +1013,7 @@ function computeSug() {
   const routeOf = new Map();
   for (const [k, a] of asg) if (a && !a.manual) routeOf.set(a.r.key, k);
   const adj = new Map();
-  for (const rt of open) adj.set(rt.k, cands.filter(r => modalOk(rt, r) && r.clKeys.includes(rt.key))
+  for (const rt of auto) adj.set(rt.k, cands.filter(r => modalOk(rt, r) && r.clKeys.includes(rt.key))
     .map(r => ({r, rank: r.clKeys.indexOf(rt.key) + 1})).sort((x, y) => x.rank - y.rank || x.r.ns - y.r.ns));
   const aug = (k, seen) => {
     for (const o of adj.get(k) || []) {
@@ -892,37 +1024,72 @@ function computeSug() {
     }
     return false;
   };
-  for (const rt of open) if (!asg.has(rt.k)) aug(rt.k, new Set());
-  return {routes, cands, asg};
+  for (const rt of auto) if (!asg.has(rt.k)) aug(rt.k, new Set());
+  // rota sem ninguém da base: propõe alguém do cadastro que faz essa região (você confirma)
+  const inUse = new Set([...asg.values()].filter(Boolean).map(a => a.r.key));
+  const no = S.sugNo || (S.sugNo = {});
+  const cadFor = rt => cadFree.filter(p => modalOk(rt, p) && regFor(p, rt));
+  for (const rt of auto) {
+    if (asg.has(rt.k)) continue;
+    const p = cadFor(rt).find(x => !inUse.has(x.key) && !no[rt.k + '|' + x.ov]);
+    if (p) { asg.set(rt.k, {r: p, rank: 0, cad: true}); inUse.add(p.key); }
+  }
+  return {routes, cands, asg, cadFor, ppl};
+}
+const telLink = t => { const d = String(t || '').replace(/\D/g, ''); return !d ? '' : d.length >= 10 ? `<a class="tel" href="https://wa.me/${d.length > 11 ? d : '55' + d}" target="_blank" rel="noopener" title="Abrir no WhatsApp">📞 ${esc(t)}</a>` : `<span class="tel">📞 ${esc(t)}</span>`; };
+function renderMods(all) {
+  const cnt = new Map();
+  if (D) D.vehs.forEach((n, v) => cnt.set(v, 0));
+  all.forEach(rt => rt.modal && cnt.set(rt.modal, (cnt.get(rt.modal) || 0) + (rt.id ? 0 : 1)));
+  S.sugMods.forEach(v => cnt.has(v) || cnt.set(v, 0));
+  $('#sugMods').innerHTML = cnt.size ? `<button class="chip${S.sugMods.length ? '' : ' on'}" data-m="">Todos</button>` +
+    [...cnt].sort((a, b) => b[1] - a[1] || coll.compare(a[0], b[0])).map(([v, n]) => `<button class="chip${S.sugMods.includes(v) ? ' on' : ''}" data-m="${esc(v)}">${esc(v)}${n ? `<small>${n} rota${n > 1 ? 's' : ''}</small>` : ''}</button>`).join('')
+    : '<span class="small">Aparecem quando a base estiver carregada.</span>';
 }
 function renderSug() {
   fillSugDates();
   $('#sugModal').checked = !!S.sugModal;
-  const {routes, cands, asg} = SUG = computeSug();
+  SUG = computeSug();
+  const {cands, asg, cadFor} = SUG, allRt = SUG.routes, routes = SUG.vis = allRt.filter(rtShown);
+  renderMods(allRt);
   const dc = sugDateCol();
-  $('#sugCnt').textContent = routes.length ? routes.length + ' linhas' : '';
-  $('#sugInfo').textContent = D ? `${cands.length} motoristas livres para sugerir.` : 'Carregue a base na aba "Base de Disponibilidade" primeiro.';
+  $('#sugCnt').textContent = allRt.length ? allRt.length + ' linhas' + (routes.length < allRt.length ? ` · ${allRt.length - routes.length} escondidas pelo modal` : '') : '';
+  if (D) {
+    const nR = D.rows.filter(r => r.isRobo).length, nE = D.rows.filter(r => r.isEsc && !r.isRobo).length;
+    const amb = A.RM.ambL, inCad = matchList(A.RM.miss, SUG.ppl).miss, miss = inCad;
+    let t = `${cands.filter(modSel).length} motoristas livres para sugerir. 🔒 Nunca sugeridos: ${nR} que o robô chamou, ${nE} escalados manualmente.`;
+    if (amb.length) t += ` ⚠ Nomes do robô que não batem exatamente; bloqueei os parecidos por segurança: ${amb.map(x => x.e.name + ' → ' + x.l.slice(0, 3).map(r => r.name).join(' / ')).join('; ')}.`;
+    if (miss.length) t += ` ⚠ ${miss.length} do robô não achados na base: ${miss.slice(0, 5).map(e => (e.id + ' ' + e.name).trim()).join('; ')}${miss.length > 5 ? '…' : ''}.`;
+    $('#sugInfo').textContent = t;
+  } else $('#sugInfo').textContent = 'Carregue a base na aba "Base de Disponibilidade" primeiro.';
   const open = routes.filter(rt => !rt.id && rt.key);
-  const filled = [...asg.values()].filter(Boolean).length;
+  const got = open.map(rt => asg.get(rt.k)).filter(Boolean), prop = got.filter(a => a.cad && !a.manual).length, filled = got.length - prop;
   const noCl = routes.filter(rt => !rt.id && !rt.key).length;
   $('#sugCounters').innerHTML = routes.length ?
     `<div class="cnt"><b>${routes.length}</b><span>Linhas coladas</span></div>` +
     `<div class="cnt"><b>${open.length}</b><span>Rotas sem motorista</span></div>` +
     `<div class="cnt ok"><b>${filled}</b><span>Com sugestão</span></div>` +
-    `<div class="cnt dup"><b>${open.length - filled}</b><span>Sem candidato</span></div>` +
+    (prop ? `<div class="cnt conf"><b>${prop}</b><span>Do cadastro (confirmar)</span></div>` : '') +
+    `<div class="cnt dup"><b>${open.length - filled - prop}</b><span>Sem candidato</span></div>` +
     (noCl ? `<div class="cnt robo"><b>${noCl}</b><span>Cluster não achado</span></div>` : '') : '';
   if (!routes.length) {
-    $('#sugTable').innerHTML = '<tr><td class="muted" style="padding:16px;text-align:center">Cole acima as rotas que estão sem motorista (ou só os clusters).</td></tr>';
+    $('#sugTable').innerHTML = `<tr><td class="muted" style="padding:16px;text-align:center">${allRt.length ? 'Nenhuma das rotas coladas é dos modais escolhidos.' : 'Cole acima as rotas que estão sem motorista (ou só os clusters).'}</td></tr>`;
+    $('#sugSelN').textContent = 0;
     return;
   }
   // quem está sugerido em qual linha (para avisar nas opções)
   const where = new Map(); for (const [k, a] of asg) if (a) where.set(a.r.key, k.split('|')[0]);
+  // telefone de quem está na base vem do cadastro
+  const telId = new Map(), telNN = new Map();
+  SUG.ppl.forEach(p => { if (p.tel) { p.id && telId.set(p.id, p.tel); p.nn && telNN.set(p.nn, p.tel); } });
+  const telOf = r => r.tel || telId.get(r.id) || telNN.get(r.nn) || '';
+  const stOf = r => { const b = r.cad ? r.base : r; return !b ? 'não está na base do dia' : dc >= 0 && b.dc[dc] ? String(BASE.rows[b.i][dc] || 'sem horário').replace(/\n/g, ' / ') : ''; };
   const prioTag = n => n ? `<span class="prio p${Math.min(n, 4)}">${n}ª opção</span>` : '<span class="small">fora dos clusters dele</span>';
   const cop = S.sugCopied || {};
   $('#sugSelN').textContent = routes.filter(rt => cop[rt.k]).length;
   // conferência das linhas que já vieram com motorista (robô / planilha)
   const idLines = new Map();
-  routes.forEach(rt => { if (rt.id) { const l = idLines.get(rt.id) || []; l.push(rt.line); idLines.set(rt.id, l); } });
+  allRt.forEach(rt => { if (rt.id) { const l = idLines.get(rt.id) || []; l.push(rt.line); idLines.set(rt.id, l); } });
   const repeated = [...idLines].filter(([, l]) => l.length > 1);
   const fillWarn = rt => {
     if (!D) return '';
@@ -940,12 +1107,12 @@ function renderSug() {
     repeated.map(([id, l]) => `${esc(id)} ${esc((D && D.byId.get(id) || {}).name || '')} (linhas ${l.join(', ')})`).join(' · ') + '</div>';
   // quem está "Pending" na data pode virar opção se confirmar
   const pendFor = rt => !D || dc < 0 ? 0 : D.rows.filter(r => r.id && r.clKeys.includes(rt.key) && modalOk(rt, r) && r.dc[dc] && r.dc[dc].type === 'pend' &&
-    !r.isRobo && !r.isEsc && S.colors[r.key] !== 1 && S.colors[r.key] !== 3 && !idLines.has(r.id)).length;
-  let h = (warnBox ? `<caption class="warn" style="text-align:left;caption-side:top">${warnBox}</caption>` : '') + '<thead><tr><th>Linha</th><th>Rota</th><th>Cluster</th><th>Modal</th><th>Copiar</th><th style="min-width:300px">Motorista sugerido</th><th>Prioridade</th><th>Disponibilidade</th></tr></thead><tbody>';
+    !r.isRobo && !r.isEsc && !r.maybeR && S.colors[r.key] !== 1 && S.colors[r.key] !== 3 && !idLines.has(r.id)).length;
+  let h = (warnBox ? `<caption class="warn" style="text-align:left;caption-side:top">${warnBox}</caption>` : '') + '<thead><tr><th>Linha</th><th>Rota</th><th>AT</th><th>Cluster</th><th>Modal</th><th>Copiar</th><th style="min-width:300px">Motorista sugerido</th><th>Prioridade</th><th>Disponibilidade</th></tr></thead><tbody>';
   for (const rt of routes) {
-    const a0 = asg.get(rt.k);
+    const a0 = rowPair(rt);
     const btns = (rt.id || a0) ? `<input type="checkbox" class="sk" data-k="${esc(rt.k)}" title="Selecionar"${cop[rt.k] ? ' checked' : ''}><button class="cp main" data-cp="both" data-k="${esc(rt.k)}" title="Copia ID e nome (caem em 2 colunas)">${cop[rt.k] ? '✓' : '📋'} ID+Nome</button><button class="cp" data-cp="id" data-k="${esc(rt.k)}">ID</button><button class="cp" data-cp="nome" data-k="${esc(rt.k)}">Nome</button>` : '';
-    const base = `<td class="ln">${rt.line}</td><td>${esc(rt.rota)}</td><td>${esc(rt.cl || '—')}</td><td>${esc(rt.modal)}</td><td class="cpc">${btns}</td>`;
+    const base = `<td class="ln">${rt.line}</td><td style="white-space:nowrap"><b>${esc(rt.rota)}</b></td><td class="at">${esc(rt.at)}</td><td>${esc(rt.cl || '—')}</td><td>${esc(rt.modal)}</td><td class="cpc">${btns}</td>`;
     const cc = cop[rt.k] ? ' copied' : '';
     if (rt.id) { h += `<tr class="s-fill${cc}">${base}<td colspan="3">Já tem motorista: ${esc(rt.id)} ${esc(rt.name)}${fillWarn(rt)}</td></tr>`; continue; }
     if (!rt.key) { h += `<tr class="s-none">${base}<td colspan="3">Não achei o cluster dessa linha na base.</td></tr>`; continue; }
@@ -953,17 +1120,25 @@ function renderSug() {
     const opts = cands.filter(r => modalOk(rt, r) && r.clKeys.includes(rt.key))
       .map(r => ({r, rank: r.clKeys.indexOf(rt.key) + 1}))
       .sort((x, y) => x.rank - y.rank || x.r.ns - y.r.ns || x.r.i - y.r.i).slice(0, 60);
-    if (a && !opts.some(o => o.r.key === a.r.key)) opts.unshift({r: a.r, rank: a.rank});
+    if (a && !a.cad && !opts.some(o => o.r.key === a.r.key)) opts.unshift({r: a.r, rank: a.rank});
     let sel = `<select class="pick" data-k="${esc(rt.k)}"><option value="">— ninguém —</option>`;
     for (const o of opts) {
       const w = where.get(o.r.key), elsewhere = w && w !== String(rt.line) ? ` (está na linha ${w})` : '';
-      sel += `<option value="${esc(o.r.key)}"${a && a.r.key === o.r.key ? ' selected' : ''}>${esc(o.r.id)} · ${esc(o.r.name)} — ${o.rank}ª${o.r.veh ? ' · ' + esc(o.r.veh) : ''}${elsewhere}</option>`;
+      sel += `<option value="${esc(o.r.key)}"${a && !a.cad && a.r.key === o.r.key ? ' selected' : ''}>${esc(o.r.id)} · ${esc(o.r.name)} — ${o.rank}ª${o.r.veh ? ' · ' + esc(o.r.veh) : ''}${elsewhere}</option>`;
     }
+    const cads = cadFor(rt); if (a && a.cad && !cads.includes(a.r)) cads.unshift(a.r);
+    if (cads.length) sel += '<optgroup label="📇 Do cadastro (fazem essa região)">' + cads.map(p => {
+      const w = where.get(p.key);
+      return `<option value="${esc(p.ov)}"${a && a.cad && a.r === p ? ' selected' : ''}>${esc(p.id || 'sem ID')} · ${esc(p.name)}${p.tel ? ' · ' + esc(p.tel) : ''}${w && w !== String(rt.line) ? ` (está na linha ${w})` : ''}</option>`;
+    }).join('') + '</optgroup>';
     sel += '</select>';
-    const disp = a && dc >= 0 ? esc(String(BASE.rows[a.r.i][dc] || '').replace(/\n/g, ' / ')) : '';
-    const cls = a ? (a.manual ? 's-man' : 's-ok') : 's-none';
+    const disp = a ? esc(stOf(a.r)) : '';
+    const cls = a ? (a.cad ? 's-cad' : a.manual ? 's-man' : 's-ok') : 's-none';
+    if (a && a.cad && !a.manual) sel = `<div class="cadbox"><span class="tag cad">DO CADASTRO</span><b>${esc(a.r.name)}</b> faz ${esc(regFor(a.r, rt) || rt.cl)} ${telLink(a.r.tel) || '<span class="small">sem telefone</span>'}` +
+      `<button class="cp go" data-cad="go" data-k="${esc(rt.k)}">✔ Seguir</button><button class="cp" data-cad="no" data-k="${esc(rt.k)}">✖ Não</button></div>` + sel;
+    else if (a && telOf(a.r)) sel += ` ${telLink(telOf(a.r))}`;
     h += `<tr class="${cls}${cc}">${base}<td>${sel}${!a ? `<div class="small">${opts.length ? 'Todos os candidatos já foram usados em outras rotas' : 'Ninguém disponível com esse cluster'}${(n => n ? ` · ${n} com "Pending" nessa data (dá para ligar e confirmar)` : '')(pendFor(rt))}</div>` : ''}</td>` +
-         `<td>${a ? prioTag(a.rank) + (a.marked ? ' <span class="tag esc">ESCALADO</span>' : a.manual ? ' <span class="small">(escolha sua)</span>' : '') : ''}</td><td>${disp}</td></tr>`;
+         `<td>${a ? (a.cad ? '<span class="tag cad">CADASTRO</span>' : prioTag(a.rank)) + (a.marked ? ' <span class="tag esc">ESCALADO</span>' : a.manual ? ' <span class="small">(escolha sua)</span>' : '') : ''}</td><td>${disp}</td></tr>`;
   }
   $('#sugTable').innerHTML = h + '</tbody>';
 }
@@ -1104,14 +1279,182 @@ async function applyNewBase(arr, meta) {
 
   // mesmo link (atualizar a planilha): mantém o trabalho. Link novo ou outra base: zera tudo.
   const sameLink = !!(meta.link && BASE && BASE.link && linkId(BASE.link) === linkId(meta.link));
-  const reset = !sameLink;
+  // sem base antes: mantém as listas que você já colou hoje (ex.: colou o robô e só depois abriu a planilha)
+  const reset = !sameLink && !!BASE;
   if (reset) resetWork();
   BASE = {headers: H, rows, loadedAt: Date.now(), source: meta.source, link: meta.link || ''};
   saveBase(); buildD(); renderEscala(); refreshLinks(); save(); renderAll();
   toast(sameLink ? `Planilha atualizada (${rows.length} motoristas) — suas marcações foram mantidas`
-                 : `${rows.length} motoristas carregados — base nova, tudo zerado`);
+                 : `${rows.length} motoristas carregados` + (reset ? ' — base nova, tudo zerado' : ''));
   return true;
 }
+/* ===================== CADASTRO DE MOTORISTAS ===================== */
+// salvo separado do dia: troca de link e "Novo dia" não apagam
+let CAD = [];
+try { CAD = JSON.parse(localStorage.getItem(LS + '_cad') || '[]') || []; } catch (e) { CAD = []; }
+function saveCad() { try { localStorage.setItem(LS + '_cad', JSON.stringify(CAD)); } catch (e) { toast('Não consegui salvar o cadastro neste navegador.', true); } }
+function cadPeople() {
+  return CAD.map(c => {
+    const nn = normName(c.name), l = D && nn && D.byNN.get(nn);
+    const b = D && (c.id ? D.byId.get(c.id) : l && l.length === 1 ? l[0] : null) || null;
+    return {cad: c, ov: 'cad:' + c.c, key: b ? b.key : 'cad:' + c.c, id: c.id || (b ? b.id : ''), name: c.name || (b ? b.name : ''), nn: nn || (b ? b.nn : ''),
+      tel: c.tel, reg: c.reg, clKeys: [], base: b, veh: c.veh || (b ? b.veh : '')};
+  });
+}
+const TEL_RE = /(?<!\d)(?:\+?55[ .-]*)?(?:\(\d{2,3}\)|0?\d{2})[ .-]*9?[ .-]?\d{4}[ .-]?\d{4}(?!\d)|(?<!\d)9?\d{4}-\d{4}(?!\d)/g;
+function fmtTel(t) {
+  let d = t.replace(/\D/g, ''); if (d.length > 11 && d.startsWith('55')) d = d.slice(2); if (d.length > 10 && d[0] === '0') d = d.slice(1);
+  return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t.trim();
+}
+function parseCad(text, strict) {
+  const out = [], bad = []; let regFirst = false, last = null;
+  const known = new Set([...(D ? [...D.clusters.keys()] : []), ...CAD.flatMap(c => c.reg.map(clKey))].map(normName));
+  const isReg = p => known.has(normName(p));
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    if (!raw.trim()) continue;
+    const low = strip(raw).toLowerCase(), ni = low.search(/\b(nome|motorista|driver ?_?name)\b/), ri = low.search(/\b(regiao|area|cluster|bairro|zona)\b/);
+    if (!/\d{4}/.test(raw) && !/:/.test(raw) && ni >= 0 && (ri >= 0 || /\b(tel\w*|contato|celular|fone|numero|whatsapp|id)\b/.test(low))) { regFirst = ri >= 0 && ri < ni; continue; } // cabeçalho
+    let s = raw.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').replace(/\d{3}\.\d{3}\.\d{3}-\d{2}/g, '\t').replace(/\s*[-–]\s*z\b/gi, '')
+      .replace(/\b(nome|motorista|driver id|id|telefone|tel|celular|cel|contato|whatsapp|regi[aã]o|[aá]rea|cluster|bairro|modal|ve[ií]culo)\s*[:=]\s*/gi, '\t');
+    let tel = '', id = '', veh = '';
+    s = s.replace(TEL_RE, m => { if (!tel) tel = fmtTel(m); return '\t'; });
+    const ids = idTokens(s); id = (D && ids.find(t => D.byId.has(t))) || ids[0] || '';
+    if (id) s = s.replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').replace(id, '\t');
+    let parts = s.split(/\t|;|\||,|\/| {3,}| [-–] /).map(p => p.replace(/^[\s\-–.:()]+|[\s\-–.:()]+$/g, '').replace(/\s+/g, ' '))
+      .filter(p => /[A-Za-zÀ-ú]{2}/.test(p) && !/@|^#/.test(p) && !isAT(p));
+    parts = parts.filter(p => { if (MODAIS.test(p)) { veh = veh || p.toUpperCase(); return false; } return true; });
+    if (!parts.length) { // linha só com ID ou telefone: completa o motorista de cima
+      if (last && !(id && last.id) && !(tel && last.tel) && (id || tel)) { if (id) last.id = id; if (tel) last.tel = tel; continue; }
+      if (id && tel || (id && !strict)) { last = {id, tel, veh, name: D && D.byId.get(id) ? D.byId.get(id).name : '', reg: []}; out.push(last); }
+      else if (id || tel) bad.push(raw.trim());
+      continue;
+    }
+    if (!id && !tel) {
+      if (last && parts.every(isReg)) { last.reg.push(...parts); continue; } // continuação da região
+      if (strict || (parts.length === 1 && !parts[0].includes(' '))) { bad.push(raw.trim()); continue; }
+    }
+    let name, reg;
+    if (parts.length > 1 && (isReg(parts[0]) && !isReg(parts[parts.length - 1]) || (regFirst && !isReg(parts[parts.length - 1])))) { name = parts[parts.length - 1]; reg = parts.slice(0, -1); }
+    else { name = parts[0]; reg = parts.slice(1); }
+    if (id && D && D.byId.get(id) && parts.every(isReg)) { name = D.byId.get(id).name; reg = parts; }
+    if (!reg.length) { // nome e região grudados: separa se o fim for uma região conhecida
+      const w = name.split(' ');
+      for (let i = 2; i < w.length; i++) if (isReg(w.slice(i).join(' ')) ) { reg = [w.slice(i).join(' ')]; name = w.slice(0, i).join(' '); break; }
+    }
+    last = {id, name, tel, veh, reg}; out.push(last);
+  }
+  return {out, bad};
+}
+function mergeCad(list) {
+  let nw = 0, up = 0, seq = CAD.reduce((m, c) => Math.max(m, c.c), 0);
+  const byId = new Map(), byNN = new Map();
+  CAD.forEach(c => { if (c.id) byId.set(c.id, c); if (c.name) byNN.set(normName(c.name), c); });
+  for (const e of list) {
+    const nn = normName(e.name); let c = e.id && byId.get(e.id);
+    if (!c && nn) { const x = byNN.get(nn); if (x && !(x.id && e.id && x.id !== e.id)) c = x; }
+    if (c) up++; else { c = {c: ++seq, id: '', name: '', tel: '', veh: '', reg: []}; CAD.push(c); nw++; }
+    if (e.id) c.id = e.id; if (e.name) c.name = e.name; if (e.tel) c.tel = e.tel; if (e.veh) c.veh = e.veh;
+    e.reg.map(g => g.trim()).filter(Boolean).forEach(g => { if (!c.reg.some(x => clKey(x) === clKey(g))) c.reg.push(g); });
+    c.at = Date.now(); if (c.id) byId.set(c.id, c); if (c.name) byNN.set(normName(c.name), c);
+  }
+  saveCad(); return {nw, up};
+}
+function renderCad() {
+  analyze(); refreshLinks();
+  const q = normName($('#cadQ').value), qd = $('#cadQ').value.replace(/\D/g, ''), ppl = cadPeople();
+  const RM = matchList(A.R, ppl), MM = matchList(A.M, ppl);
+  const L = ppl.filter(p => !q || q.split(' ').every(w => (p.nn + ' ' + p.id + ' ' + normName(p.reg.join(' '))).includes(w)) || (qd.length > 3 && p.tel.replace(/\D/g, '').includes(qd)))
+    .sort((a, b) => coll.compare(a.name, b.name));
+  const noReg = CAD.filter(c => !c.reg.length).length;
+  $('#cadCnt').textContent = CAD.length ? `${CAD.length} no cadastro` + (q ? ` · ${L.length} encontrado(s)` : '') + (noReg ? ` · ${noReg} sem região (não entram na sugestão)` : '') + (L.length > 300 ? ' · mostrando os 300 primeiros, use a pesquisa' : '') + '. Clique em qualquer campo para corrigir.' : '';
+  if (!L.length) { $('#cadTable').innerHTML = `<tr><td class="muted" style="padding:16px;text-align:center">${CAD.length ? 'Ninguém encontrado com essa pesquisa.' : 'Nenhum motorista cadastrado ainda. Cole no quadro acima ou suba o PDF.'}</td></tr>`; return; }
+  $('#cadTable').innerHTML = '<thead><tr><th>ID</th><th>Nome</th><th>Telefone</th><th></th><th>Região que faz</th><th>Modal</th><th>Hoje</th><th></th></tr></thead><tbody>' + L.slice(0, 300).map(p => {
+    const c = p.cad, col = S.colors[p.key];
+    const st = RM.sure.has(p) || (p.base && p.base.isRobo) ? '<span class="tag robo">ROBÔ</span>' : MM.sure.has(p) || col === 1 ? '<span class="tag esc">ESCALADO</span>' : p.base ? '<span class="small">na base do dia</span>' : '';
+    const ed = (f, v, x = '') => `<td contenteditable="plaintext-only" data-f="${f}"${x}>${esc(v)}</td>`;
+    return `<tr data-c="${c.c}">${ed('id', p.id, ' class="idc"')}${ed('name', p.name)}${ed('tel', c.tel)}<td>${c.tel ? telLink(c.tel).replace(/📞 [^<]*/, '📞 Chamar') : ''}</td>${ed('reg', c.reg.join(', '))}${ed('veh', c.veh)}<td>${st}</td><td><button class="cp" data-del="${c.c}" title="Apagar do cadastro">✕</button></td></tr>`;
+  }).join('') + '</tbody>';
+}
+let PDF_P = null;
+function loadPdfJS() {
+  const v = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+  const js = f => new Promise((res, rej) => { const s = document.createElement('script'); s.src = v + f; s.onload = res; s.onerror = () => { PDF_P = null; rej(new Error('cdn')); }; document.head.appendChild(s); });
+  // o "worker" vai na própria página: em alguns navegadores o processo separado é bloqueado e a leitura trava
+  return PDF_P || (PDF_P = js('pdf.worker.min.js').then(() => js('pdf.min.js')).then(() => { pdfjsLib.GlobalWorkerOptions.workerSrc = v + 'pdf.worker.min.js'; }));
+}
+// texto do PDF em linhas; espaço grande entre palavras vira separador de coluna
+async function pdfText(buf) {
+  await loadPdfJS();
+  const pdf = await pdfjsLib.getDocument({data: buf, isEvalSupported: false}).promise, lines = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const items = (await (await pdf.getPage(n)).getTextContent()).items.filter(t => t.str.trim())
+      .map(t => ({s: t.str, x: t.transform[4], y: t.transform[5], w: t.width, h: Math.abs(t.transform[3]) || t.height || 10}));
+    items.sort((a, b) => b.y - a.y || a.x - b.x);
+    let row = [];
+    const flush = () => {
+      row.sort((a, b) => a.x - b.x); let s = '', end = null;
+      row.forEach(t => { const g = end === null ? 0 : t.x - end; s += (end === null ? '' : g > t.h * .75 ? '\t' : g > t.h * .12 ? ' ' : '') + t.s; end = t.x + t.w; });
+      if (s) lines.push(s); row = [];
+    };
+    items.forEach(t => { if (row.length && Math.abs(row[0].y - t.y) > t.h * .45) flush(); row.push(t); });
+    flush();
+  }
+  return lines.join('\n');
+}
+function cadDone({out, bad}, from) {
+  if (!out.length) { $('#cadInfo').textContent = `Não achei motoristas em ${from}. Cada linha precisa ter o nome e o telefone ou ID.`; toast('Não achei motoristas para cadastrar.', true); return false; }
+  const {nw, up} = mergeCad(out), nr = out.filter(e => !e.reg.length).length;
+  $('#cadInfo').textContent = `${from}: ${nw} novo(s), ${up} atualizado(s).` + (nr ? `\n${nr} vieram sem região.` : '') + (bad.length ? `\n⚠ ${bad.length} linha(s) que não entendi: ${bad.slice(0, 5).join(' | ')}${bad.length > 5 ? '…' : ''}` : '');
+  toast(`Cadastro atualizado: ${nw} novo(s), ${up} atualizado(s)`); renderCad(); return true;
+}
+async function cadLoadFile(f) {
+  $('#cadInfo').textContent = 'Lendo ' + f.name + '…';
+  try {
+    let t;
+    if (/\.pdf$/i.test(f.name)) {
+      t = await pdfText(await f.arrayBuffer());
+      if (!t.trim()) { $('#cadInfo').textContent = 'Esse PDF é uma imagem (foto ou escaneado), sem texto para ler. Exporte o PDF direto da planilha ou cole os dados no quadro ao lado.'; return; }
+    } else if (/\.xlsx?$/i.test(f.name)) {
+      await loadSheetJS(); const wb = XLSX.read(await f.arrayBuffer(), {type: 'array'});
+      t = wb.SheetNames.map(n => XLSX.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: false, defval: ''}).map(r => r.join('\t').replace(/\n/g, ' ')).join('\n')).join('\n');
+    } else { const x = (await f.text()).replace(/^\uFEFF/, ''), l0 = x.split('\n')[0]; t = parseDelimited(x, l0.includes('\t') ? '\t' : l0.includes(';') ? ';' : ',').map(r => r.join('\t').replace(/\n/g, ' ')).join('\n'); }
+    cadDone(parseCad(t, true), f.name);
+  } catch (e) { $('#cadInfo').textContent = 'Não consegui ler esse arquivo. Confira se ele abre normalmente e se não tem senha.'; toast('Não consegui ler o arquivo.', true); }
+}
+$('#cadFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) cadLoadFile(f); e.target.value = ''; });
+$('#btnCadUpd').onclick = () => {
+  const t = $('#taCad').value; if (!t.trim()) { toast('Digite ou cole os motoristas primeiro.', true); return; }
+  const r = parseCad(t, false);
+  if (cadDone(r, 'Quadro')) $('#taCad').value = r.bad.join('\n'); // fica em branco; só sobra o que não foi entendido
+};
+$('#cadQ').addEventListener('input', debounce(renderCad, 120));
+$('#cadTable').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+$('#cadTable').addEventListener('focusout', e => {
+  const td = e.target.closest('[data-f]'); if (!td) return;
+  const c = CAD.find(x => x.c === +td.parentNode.dataset.c), f = td.dataset.f, v = td.textContent.replace(/\s+/g, ' ').trim(); if (!c) return;
+  if (f === 'reg') c.reg = v.split(/[,;\/]/).map(x => clNorm(x)).filter(Boolean);
+  else if (f === 'id') { const d = v.replace(/\D/g, ''); if (d && CAD.some(x => x !== c && x.id === d)) { toast('Esse ID já é de outro motorista do cadastro.', true); td.textContent = c.id; return; } c.id = d; }
+  else c[f] = f === 'veh' ? v.toUpperCase() : f === 'tel' && v ? fmtTel(v) : v;
+  saveCad();
+});
+$('#cadTable').addEventListener('click', async e => {
+  const b = e.target.closest('[data-del]'); if (!b) return;
+  const c = CAD.find(x => x.c === +b.dataset.del); if (!c) return;
+  if (await ask(`Apagar ${c.name || c.id} do cadastro?`, ['Apagar', 'Cancelar']) !== 'Apagar') return;
+  CAD = CAD.filter(x => x !== c); saveCad(); renderCad();
+});
+$('#btnCadClear').onclick = async () => {
+  if (!CAD.length || await ask(`Apagar os ${CAD.length} motoristas do cadastro?\nIsso não tem como desfazer.`, ['Apagar tudo', 'Cancelar']) !== 'Apagar tudo') return;
+  CAD = []; saveCad(); renderCad();
+};
+$('#btnCadDown').onclick = () => {
+  if (!CAD.length) { toast('O cadastro está vazio.', true); return; }
+  const q = v => '"' + String(v || '').replace(/"/g, '""') + '"';
+  const csv = '\uFEFF' + [['ID', 'Nome', 'Telefone', 'Região', 'Modal'], ...CAD.map(c => [c.id, c.name, c.tel, c.reg.join(', '), c.veh])].map(r => r.map(q).join(';')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'})); a.download = 'cadastro-motoristas.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+
 let XLSX_P = null;
 function loadSheetJS() {
   if (window.XLSX) return Promise.resolve();
@@ -1153,13 +1496,13 @@ function selectedRows() {
   const s = new Set(S.sel), vis = D.vis.filter(r => s.has(r.key)), vk = new Set(vis.map(r => r.key));
   return [...vis, ...D.rows.filter(r => s.has(r.key) && !vk.has(r.key))];
 }
-const busyRow = r => r.isRobo || r.isEsc || S.colors[r.key] === 1 || S.colors[r.key] === 3;
+const busyRow = r => r.isRobo || r.maybeR || r.isEsc || S.colors[r.key] === 1 || S.colors[r.key] === 3;
 async function copySelected() {
   if (!D || !S.sel.length) { toast('Selecione motoristas primeiro (caixinha à esquerda).', true); return; }
   let rows = selectedRows(); const f = S.fmt;
   const busy = rows.filter(busyRow);
   if (busy.length) {
-    const why = r => r.isRobo ? 'robô chamou' : S.colors[r.key] === 3 ? 'não usar' : 'já escalado';
+    const why = r => r.isRobo ? 'robô chamou' : r.maybeR ? 'nome parecido na lista do robô' : S.colors[r.key] === 3 ? 'não usar' : 'já escalado';
     const lst = busy.slice(0, 8).map(r => `• ${r.id} ${r.name} (${why(r)})`).join('\n') + (busy.length > 8 ? `\n… e mais ${busy.length - 8}` : '');
     const a = await ask(`${busy.length} dos selecionados NÃO estão livres:\n${lst}`, busy.length < rows.length ? ['Copiar só os livres', 'Copiar todos mesmo assim', 'Cancelar'] : ['Copiar mesmo assim', 'Cancelar']);
     if (a === 'Copiar só os livres') rows = rows.filter(r => !busyRow(r));
@@ -1192,6 +1535,7 @@ function setTab(t) {
   if (t === 'disp' && paintDirty) { paintDirty = false; renderQuick(); renderGrid(); }
   if (t === 'sug') renderSug();
   if (t === 'dup') renderDup();
+  if (t === 'cad') renderCad();
   applyBig();
 }
 function applyBig() {
@@ -1202,7 +1546,7 @@ function applyBig() {
   $('#bigInfo').textContent = ($('#visCnt').textContent || '') + (nf ? ` · ${nf} filtro(s) ativo(s)` : '');
 }
 $('#btnBig').onclick = () => { S.big = !S.big; save(); applyBig(); };
-const TABS = ['escala', 'disp', 'dup', 'sug'];
+const TABS = ['cad', 'escala', 'disp', 'dup', 'sug'];
 let paintDirty = false;
 $$('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
@@ -1235,6 +1579,13 @@ $('#sugDate').addEventListener('change', e => {
   const d = new Date(); S.sugDateDay = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   S.sugDate = e.target.value; save(); renderSug();
 });
+$('#sugMods').addEventListener('click', e => {
+  const b = e.target.closest('[data-m]'); if (!b) return;
+  const v = b.dataset.m, i = S.sugMods.indexOf(v);
+  pushUndo('escolha de modais');
+  if (!v) S.sugMods = []; else if (i >= 0) S.sugMods.splice(i, 1); else S.sugMods.push(v);
+  save(); renderSug();
+});
 $('#sugModal').addEventListener('change', e => { S.sugModal = e.target.checked; save(); renderSug(); });
 $('#sugTable').addEventListener('change', e => {
   const s = e.target.closest('select.pick'); if (!s) return;
@@ -1245,7 +1596,7 @@ $('#sugTable').addEventListener('change', e => {
   if (s.value) for (const k in S.sugOv) if (S.sugOv[k] === s.value && k !== k0) { delete S.sugOv[k]; delete S.sugMarked[k]; }
   S.sugOv[k0] = s.value;
   // trocou quem já estava escalado nessa linha: o antigo volta a ficar livre (tira o verde e sai dos escalados)
-  if (old && old.marked && old.r.key !== s.value) {
+  if (old && old.marked && (old.r.ov || old.r.key) !== s.value) {
     delete S.sugMarked[k0];
     setDriverStatus(old.r, 0, true);
     toast(`${old.r.name} liberado (tirei o verde e saiu dos escalados).`);
@@ -1260,7 +1611,7 @@ $('#btnSugReset').onclick = () => {
 function rowPair(rt) {
   if (!rt) return null;
   if (rt.id) return {id: rt.id, name: rt.name};
-  const a = SUG.asg.get(rt.k); return a ? {id: a.r.id, name: a.r.name} : null;
+  const a = SUG.asg.get(rt.k); return a && !(a.cad && !a.manual) ? {id: a.r.id, name: a.r.name} : null;
 }
 const fmtPair = (p, mode) => !p ? '' : mode === 'id' ? p.id : mode === 'nome' ? p.name : `${p.id}\t${p.name}`;
 function sugLines(mode = 'both') {
@@ -1270,10 +1621,10 @@ function sugLines(mode = 'both') {
 async function sugCopyAll(mode) {
   if (!SUG || !SUG.routes.length) { toast('Cole as rotas primeiro.', true); return; }
   const sel = S.sugCopied || {};
-  const pairs = SUG.routes.filter(rt => sel[rt.k]).map(rowPair).filter(Boolean);
+  const pairs = SUG.vis.filter(rt => sel[rt.k]).map(rowPair).filter(Boolean);
   if (!pairs.length) { toast('Nenhum selecionado. Clique no botão da linha ou na caixinha ☐ das linhas que quer copiar.', true); return; }
   if (!await copyText(pairs.map(p => fmtPair(p, mode)).join('\n'))) { toast('Não consegui copiar.', true); return; }
-  const n = markSug(SUG.routes.filter(rt => sel[rt.k] && !rt.id).map(rt => [rt.k, SUG.asg.get(rt.k)]));
+  const n = markSug(SUG.vis.filter(rt => sel[rt.k] && !rt.id && rowPair(rt)).map(rt => [rt.k, SUG.asg.get(rt.k)]));
   toast(`${mot(pairs.length)} copiado(s) (${mode === 'id' ? 'só IDs' : mode === 'nome' ? 'só nomes' : 'ID + nome'}). Cole na planilha.${n ? ` ${n} marcado(s) como escalado(s) (verde).` : ''}`);
 }
 function setSugSel(k, on) {
@@ -1286,18 +1637,25 @@ function setSugSel(k, on) {
     tr.querySelector('.sk').checked = on;
     const m = tr.querySelector('.cp.main'); if (m) m.textContent = (on ? '✓' : '📋') + ' ID+Nome';
   }
-  $('#sugSelN').textContent = SUG.routes.filter(x => S.sugCopied[x.k]).length;
+  $('#sugSelN').textContent = SUG.vis.filter(x => S.sugCopied[x.k]).length;
 }
 $('#btnSugCopy').onclick = () => sugCopyAll('both');
 $('#sugBulk').addEventListener('click', e => { const b = e.target.closest('[data-bulk]'); if (b) sugCopyAll(b.dataset.bulk); });
 $('#btnSugUncopy').onclick = () => { S.sugCopied = {}; save(); renderSug(); };
 $('#btnSugSelAll').onclick = () => {
   if (!SUG) return;
-  S.sugCopied = {}; SUG.routes.forEach(rt => { if (rowPair(rt)) S.sugCopied[rt.k] = 1; });
+  S.sugCopied = {}; SUG.vis.forEach(rt => { if (rowPair(rt)) S.sugCopied[rt.k] = 1; });
   save(); renderSug();
 };
 $('#sugTable').addEventListener('change', e => { if (e.target.matches('.sk')) setSugSel(e.target.dataset.k, e.target.checked); });
 $('#sugTable').addEventListener('click', async e => {
+  const cb = e.target.closest('[data-cad]');
+  if (cb && SUG) {
+    const k = cb.dataset.k, a = SUG.asg.get(k); if (!a || !a.cad) return;
+    if (cb.dataset.cad === 'go') { markSug([[k, a]]); toast(`${a.r.name} escalado nessa rota.${a.r.id ? '' : ' Atenção: ele está sem ID no cadastro.'}`); }
+    else { pushUndo(`recusar ${a.r.name}`); S.sugNo[k + '|' + a.r.ov] = 1; save(); renderSug(); }
+    return;
+  }
   const b = e.target.closest('.cp'); if (!b || !SUG) return;
   const rt = SUG.routes.find(x => x.k === b.dataset.k), p = rowPair(rt); if (!p) return;
   if (!await copyText(fmtPair(p, b.dataset.cp))) { toast('Não consegui copiar.', true); return; }
@@ -1310,7 +1668,7 @@ $('#sugTable').addEventListener('click', async e => {
 });
 $('#btnSugMark').onclick = async () => {
   if (!SUG) return;
-  const list = [...SUG.asg.entries()].filter(([, a]) => a);
+  const vk = new Set(SUG.vis.map(rt => rt.k)), list = [...SUG.asg.entries()].filter(([k, a]) => a && vk.has(k) && !(a.cad && !a.manual));
   if (!list.length) { toast('Nenhuma sugestão para marcar.', true); return; }
   if (await ask(`Marcar ${mot(list.length)} como escalados?\n(pinta de verde e adiciona em "Escalados manualmente")`, ['Sim', 'Não']) !== 'Sim') return;
   markSug(list);
@@ -1325,7 +1683,7 @@ function markSug(list) {
   const have = parseList(S.manual).map(enrich);
   const add = [];
   for (const [k, a] of list) {
-    S.sugOv[k] = a.r.key; S.sugMarked[k] = 1; S.colors[a.r.key] = 1;
+    S.sugOv[k] = a.r.ov || a.r.key; S.sugMarked[k] = 1; S.colors[a.r.key] = 1;
     if (!have.some(e => same(e, a.r))) add.push(`${a.r.id}\t${a.r.name}`);
   }
   if (add.length) { S.manual = S.manual.replace(/\s+$/, '') + (S.manual.trim() ? '\n' : '') + add.join('\n'); $('#taManual').value = S.manual; }
