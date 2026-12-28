@@ -208,6 +208,15 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
 #v-cad{overflow:auto}
 #taCad{height:24vh;min-height:130px}
 .cadsearch{width:100%;font:inherit;font-size:15px;padding:9px 12px;border:2px solid #f6a58f;border-radius:8px;margin:12px 0 8px}
+#cadTable th{z-index:4;vertical-align:top}
+#cadTable .cf{display:block;width:100%;min-width:70px;font:inherit;font-weight:400;font-size:12px;padding:3px 6px;margin-top:3px;border:1px solid var(--bd);border-radius:5px;background:#fff}
+#cadTable .cf.on,#cadTable details.cfm.on summary{border-color:var(--acc);background:#fde8e3;font-weight:600}
+#cadTable details.cfm{position:relative;margin-top:3px;font-weight:400;font-size:12px}
+#cadTable details.cfm summary{list-style:none;cursor:pointer;padding:3px 6px;border:1px solid var(--bd);border-radius:5px;background:#fff;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+#cadTable details.cfm summary::-webkit-details-marker{display:none}
+.cfbox{position:absolute;right:0;top:100%;z-index:20;background:#fff;border:1px solid var(--bd);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:6px;width:230px}
+.cfbox .fml{max-height:240px;overflow:auto}.cfbox label{display:flex;gap:6px;align-items:center;padding:3px 4px;cursor:pointer}.cfbox label:hover{background:#f1f3f4}
+.cfbox label span{flex:1}
 #cadTable td[contenteditable]{cursor:text}
 #cadTable td[contenteditable]:hover{background:#fff8e6}
 #cadTable td[contenteditable]:focus{outline:2px solid #f6a58f;background:#fff}
@@ -256,8 +265,15 @@ header{flex-wrap:wrap;gap:4px 14px}.tabs{flex-wrap:wrap}.tabs button{white-space
       </div>
     </div>
     <input id="cadQ" class="cadsearch" type="search" autocomplete="off" placeholder="🔎 Pesquisar por nome, ID, telefone ou região">
-    <div class="small" id="cadCnt" style="margin-bottom:6px"></div>
-    <table class="res" id="cadTable"></table>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><div class="small" id="cadCnt" style="flex:1"></div><button class="btn sm" id="btnCadClrF" style="display:none">✖ Limpar filtros</button></div>
+    <table class="res" id="cadTable" style="margin-bottom:300px"><thead><tr>
+      <th>ID<input class="cf" data-cf="id" placeholder="Filtrar ID" autocomplete="off"></th>
+      <th>Nome<input class="cf" data-cf="name" placeholder="Filtrar nome" autocomplete="off"></th>
+      <th>Telefone<input class="cf" data-cf="tel" placeholder="Filtrar número" autocomplete="off"></th>
+      <th><br><select class="cf" data-cf="temTel" title="Com ou sem telefone"><option value="">Todos</option><option value="1">Com telefone</option><option value="0">Sem telefone</option></select></th>
+      <th>Região que faz<details class="cfm" data-cm="reg"><summary></summary><div class="cfbox"></div></details></th>
+      <th>Modal<details class="cfm" data-cm="veh"><summary></summary><div class="cfbox"></div></details></th>
+      <th>Hoje</th><th></th></tr></thead><tbody></tbody></table>
   </div>
 </section>
 
@@ -1453,7 +1469,7 @@ function parseCad(text, strict) {
   return {out, bad};
 }
 function mergeCad(list) {
-  let nw = 0, up = 0, seq = CAD.reduce((m, c) => Math.max(m, c.c), 0);
+  let nw = 0, up = 0, seq = CAD.reduce((m, c) => Math.max(m, c.c), Date.now()); // número nunca reaproveitado: motorista novo não herda marcação de um apagado
   const byId = new Map(), byNN = new Map(), fresh = new Set();
   CAD.forEach(c => { if (c.id) byId.set(c.id, c); if (c.name) byNN.set(normName(c.name), c); });
   for (const e of list) {
@@ -1471,18 +1487,44 @@ function renderCad() {
   analyze(); refreshLinks();
   const q = normName($('#cadQ').value), qd = $('#cadQ').value.replace(/\D/g, ''), ppl = cadPeople();
   const CB = cadBusy(ppl);
-  const L = ppl.filter(p => !q || q.split(' ').every(w => (p.nn + ' ' + p.id + ' ' + normName(p.reg.join(' '))).includes(w)) || (qd.length > 3 && p.tel.replace(/\D/g, '').includes(qd)))
+  const F = cadF, regs = c => c.reg.length ? c.reg.map(clKey) : [''], fdig = F.tel.replace(/\D/g, ''), fnn = normName(F.name);
+  const passa = p => { const c = p.cad;
+    return (!F.id || p.id.includes(F.id.trim())) && (!fnn || fnn.split(' ').every(w => p.nn.includes(w))) && (!F.tel.trim() || (fdig && c.tel.replace(/\D/g, '').includes(fdig))) &&
+      (!F.temTel || !!c.tel === (F.temTel === '1')) && (!F.reg.length || regs(c).some(k => F.reg.includes(k))) && (!F.veh.length || F.veh.includes(c.veh || '')); };
+  cadMenus(regs);
+  const nF = cadFiltros();
+  $('#btnCadClrF').style.display = nF || q ? '' : 'none';
+  const L = ppl.filter(passa).filter(p => !q || q.split(' ').every(w => (p.nn + ' ' + p.id + ' ' + normName(p.reg.join(' '))).includes(w)) || (qd.length > 3 && p.tel.replace(/\D/g, '').includes(qd)))
     .sort((a, b) => coll.compare(a.name, b.name));
   const noReg = CAD.filter(c => !c.reg.length).length;
-  $('#cadCnt').textContent = CAD.length ? `${CAD.length} no cadastro` + (q ? ` · ${L.length} encontrado(s)` : '') + (noReg ? ` · ${noReg} sem região (não entram na sugestão)` : '') + (L.length > 300 ? ' · mostrando os 300 primeiros, use a pesquisa' : '') + '. Clique em qualquer campo para corrigir.' : '';
-  if (!L.length) { $('#cadTable').innerHTML = `<tr><td class="muted" style="padding:16px;text-align:center">${CAD.length ? 'Ninguém encontrado com essa pesquisa.' : 'Nenhum motorista cadastrado ainda. Cole no quadro acima ou suba o PDF.'}</td></tr>`; return; }
-  $('#cadTable').innerHTML = '<thead><tr><th>ID</th><th>Nome</th><th>Telefone</th><th></th><th>Região que faz</th><th>Modal</th><th>Hoje</th><th></th></tr></thead><tbody>' + L.slice(0, 300).map(p => {
+  $('#cadCnt').textContent = CAD.length ? `${CAD.length} no cadastro` + (q || nF ? ` · ${L.length} encontrado(s)` : '') + (noReg ? ` · ${noReg} sem região (não entram na sugestão)` : '') + (L.length > 300 ? ' · mostrando os 300 primeiros, use a pesquisa' : '') + '. Clique em qualquer campo para corrigir.' : '';
+  if (!L.length) { $('#cadTable tbody').innerHTML = `<tr><td colspan="8" class="muted" style="padding:16px;text-align:center">${CAD.length ? 'Ninguém encontrado com essa pesquisa ou filtro.' : 'Nenhum motorista cadastrado ainda. Cole no quadro acima ou suba o PDF.'}</td></tr>`; return; }
+  $('#cadTable tbody').innerHTML = L.slice(0, 300).map(p => {
     const c = p.cad, col = S.colors[p.key];
     const st = CB.robo(p) ? '<span class="tag robo">ROBÔ</span>' : CB.esc(p) || col === 1 ? '<span class="tag esc">ESCALADO</span>' : p.base ? '<span class="small">na base do dia</span>' : '';
     const ed = (f, v, x = '') => `<td contenteditable="plaintext-only" data-f="${f}"${x}>${esc(v)}</td>`;
     return `<tr data-c="${c.c}">${ed('id', p.id, ' class="idc"')}${ed('name', p.name)}${ed('tel', c.tel)}<td>${c.tel ? telLink(c.tel).replace(/📞 [^<]*/, '📞 Chamar') : ''}</td>${ed('reg', c.reg.join(', '))}${ed('veh', c.veh)}<td>${st}</td><td><button class="cp" data-del="${c.c}" title="Apagar do cadastro">✕</button></td></tr>`;
-  }).join('') + '</tbody>';
+  }).join('');
 }
+// filtros por coluna do cadastro
+const cadF0 = () => ({id: '', name: '', tel: '', temTel: '', reg: [], veh: []});
+let cadF = cadF0();
+const cadFiltros = () => ['id', 'name', 'tel', 'temTel'].filter(k => cadF[k].trim()).length + (cadF.reg.length ? 1 : 0) + (cadF.veh.length ? 1 : 0);
+function cadMenus(regs) {
+  const cont = {reg: new Map(), veh: new Map()}, add = (m, k, lab) => { const o = m.get(k); o ? o.n++ : m.set(k, {lab, n: 1}); };
+  CAD.forEach(c => { [...new Set(regs(c))].forEach(k => add(cont.reg, k, k ? c.reg.find(g => clKey(g) === k) : '(sem região)')); add(cont.veh, c.veh || '', c.veh || '(sem modal)'); });
+  for (const f of ['reg', 'veh']) {
+    const el = $(`#cadTable [data-cm=${f}]`), m = cont[f], sel = cadF[f] = cadF[f].filter(k => m.has(k));
+    el.classList.toggle('on', !!sel.length);
+    el.querySelector('summary').textContent = (sel.length ? sel.map(k => m.get(k).lab).join(', ') : 'Todos') + ' ▾';
+    const box = el.querySelector('.cfbox'), old = box.querySelector('.fml'), top = old ? old.scrollTop : 0;
+    if (!box.firstChild) box.innerHTML = '<input class="cf" data-busca placeholder="Procurar na lista" autocomplete="off"><div class="fml"></div>';
+    box.querySelector('.fml').innerHTML = [...m].sort((a, b) => !a[0] - !b[0] || coll.compare(a[1].lab, b[1].lab))
+      .map(([k, o]) => `<label><input type="checkbox" value="${esc(k)}"${sel.includes(k) ? ' checked' : ''}><span>${esc(o.lab)}</span><small>${o.n}</small></label>`).join('') || '<div class="small">Cadastro vazio.</div>';
+    box.querySelector('.fml').scrollTop = top; cadBusca(box);
+  }
+}
+function cadBusca(box) { const q = normName(box.querySelector('[data-busca]').value); box.querySelectorAll('label').forEach(l => l.style.display = !q || normName(l.querySelector('span').textContent).includes(q) ? '' : 'none'); }
 let PDF_P = null;
 function loadPdfJS() {
   const v = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
@@ -1537,7 +1579,19 @@ $('#btnCadUpd').onclick = () => {
   if (cadDone(r, 'Quadro')) $('#taCad').value = r.bad.join('\n'); // fica em branco; só sobra o que não foi entendido
 };
 $('#cadQ').addEventListener('input', debounce(renderCad, 120));
-$('#cadTable').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+const cadFilt = debounce(renderCad, 120);
+$('#cadTable thead').addEventListener('input', e => {
+  const t = e.target;
+  if (t.matches('[data-busca]')) return cadBusca(t.closest('.cfbox'));
+  if (t.dataset.cf) { cadF[t.dataset.cf] = t.value; t.classList.toggle('on', !!t.value.trim()); cadFilt(); }
+});
+$('#cadTable thead').addEventListener('change', e => {
+  const t = e.target; if (t.type !== 'checkbox') return;
+  const f = t.closest('[data-cm]').dataset.cm; cadF[f] = t.checked ? [...cadF[f], t.value] : cadF[f].filter(k => k !== t.value); renderCad();
+});
+document.addEventListener('click', e => $$('#cadTable details[open]').forEach(d => { if (!e.composedPath().includes(d)) d.open = false; }));
+$('#btnCadClrF').onclick = () => { cadF = cadF0(); $('#cadQ').value = ''; $$('#cadTable thead .cf').forEach(x => { x.value = ''; x.classList.remove('on'); }); renderCad(); };
+$('#cadTable').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.isContentEditable) { e.preventDefault(); e.target.blur(); } });
 $('#cadTable').addEventListener('focusout', e => {
   const td = e.target.closest('[data-f]'); if (!td) return;
   const c = CAD.find(x => x.c === +td.parentNode.dataset.c), f = td.dataset.f, v = td.textContent.replace(/\s+/g, ' ').trim(); if (!c) return;
