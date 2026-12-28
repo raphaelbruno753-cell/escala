@@ -234,12 +234,12 @@ header{flex-wrap:wrap;gap:4px 14px}.tabs{flex-wrap:wrap}.tabs button{white-space
     <div class="two">
       <div class="box">
         <div class="boxh"><b>➕ Novos motoristas ou informações novas</b></div>
-        <textarea id="taCad" spellcheck="false" placeholder="Digite ou cole aqui: nome, ID, telefone e região (um motorista por linha)&#10;Ex.: 4737877  LUCIO PAULO DE JESUS JUSTINO  21 99999-9999  Badu, Itaipu"></textarea>
+        <textarea id="taCad" spellcheck="false" placeholder="Digite ou cole aqui: nome, ID, telefone e região (um motorista por linha)&#10;Ex.: 4737877  LUCIO PAULO DE JESUS JUSTINO  21 99999-9999  Badu, Itaipu&#10;&#10;Ou cole direto da planilha, com as colunas:&#10;driver_id | driver_name | clusters_escolhidas_driver | telefone | modal"></textarea>
         <div class="actions" style="margin:8px 0 0"><button class="btn pri" id="btnCadUpd">🔄 Atualizar cadastro</button></div>
       </div>
       <div class="box">
-        <div class="boxh"><b>📄 Subir PDF com o banco de motoristas</b></div>
-        <div class="small" style="margin-bottom:8px">O app lê nome, telefone, região e ID (se tiver) de cada linha do PDF. Também aceita Excel e CSV.</div>
+        <div class="boxh"><b>📄 Subir lista de motoristas (Excel, CSV ou PDF)</b></div>
+        <div class="small" style="margin-bottom:8px">Colunas reconhecidas: driver_id, driver_name, clusters_escolhidas_driver, telefone e modal. Excel ou CSV lê melhor que PDF.</div>
         <div class="actions"><label class="btn pri">📂 Escolher arquivo<input type="file" id="cadFile" accept=".pdf,.xlsx,.xls,.csv,.tsv,.txt" hidden></label></div>
         <div id="cadInfo" class="small" style="white-space:pre-line"></div>
         <span class="sp"></span>
@@ -1057,7 +1057,8 @@ function computeSug() {
   // rota sem ninguém da base: propõe alguém do cadastro que faz essa região (você confirma)
 
   const no = S.sugNo || (S.sugNo = {});
-  const cadFor = rt => cadFree.filter(p => modalOk(rt, p) && regFor(p, rt));
+  // primeiro quem tem essa região mais no começo da lista de clusters dele
+  const cadFor = rt => cadFree.filter(p => modalOk(rt, p) && regFor(p, rt)).map(p => [p.reg.indexOf(regFor(p, rt)), p]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   for (const rt of auto) {
     if (asg.has(rt.k)) continue;
     const p = cadFor(rt).find(x => !no[rt.k + '|' + x.ov] && !clash(x));
@@ -1356,8 +1357,25 @@ function parseCad(text, strict) {
   const out = [], bad = []; let regFirst = false, last = null;
   const known = new Set([...(D ? [...D.clusters.keys()] : []), ...CAD.flatMap(c => c.reg.map(clKey))].map(normName));
   const isReg = p => known.has(normName(p));
+  let col = null; // planilha com cabeçalho (driver_id, driver_name, clusters_escolhidas_driver, telefone, modal): lê pela coluna
   for (const raw of String(text || '').split(/\r?\n/)) {
     if (!raw.trim()) continue;
+    const cel = raw.split('\t').map(c => c.replace(/^"|"$/g, '').trim());
+    if (cel.length > 1) {
+      const H = cel.map(c => strip(c).toLowerCase()), at = re => H.findIndex(h => re.test(h));
+      const m = {n: cel.length, name: at(/name|nome|motorista/), id: at(/^(driver[ _]*)?id\b|_id$/), reg: at(/cluster|regi|bairro|^area|zona/), tel: at(/tel|fone|celular|contato|whats|phone/), veh: at(/modal|veic|vehicle/)};
+      if (!/\d{4}/.test(raw) && m.name >= 0 && (m.id >= 0 || m.tel >= 0)) { col = m; continue; }
+      // mesma ordem, colada sem o cabeçalho
+      const c0 = !col && cel.length === 5 && /^\d{4,9}$/.test(cel[0]) && /[A-Za-zÀ-ú]{2}/.test(cel[1]) && !/\d{5}/.test(cel[2]) && (!cel[3] || /^[\d\s()+.-]{8,}$/.test(cel[3])) ? {n: 5, id: 0, name: 1, reg: 2, tel: 3, veh: 4} : null;
+      const k = col || c0;
+      if (k && cel.length <= k.n && (cel.length === k.n || !strict)) {
+        const g = f => k[f] >= 0 ? cel[k[f]] || '' : '', ok = v => /^(#|n\/?a$|null$|-+$|0$)/i.test(v) ? '' : v;
+        const id = g('id').replace(/\.0+$/, '').replace(/\D/g, ''), name = ok(g('name')).replace(/\s+/g, ' '), dg = g('tel').replace(/\.0+$/, '').replace(/\D/g, '');
+        if ((!id && !name) || /\d[.,]?\d*e\+\d/i.test(g('tel'))) { bad.push(raw.trim()); if (!id && !name) continue; } // telefone cortado pelo Excel (5,52E+12) não serve
+        last = {id, name, tel: dg.length >= 8 && !/e\+/i.test(g('tel')) ? fmtTel(g('tel').replace(/\.0+$/, '')) : '', veh: ok(g('veh')).toUpperCase(), reg: ok(g('reg')).split(/[,;|\/]/).map(clNorm).filter(v => ok(v)), full: true};
+        out.push(last); continue;
+      }
+    }
     const low = strip(raw).toLowerCase(), ni = low.search(/\b(nome|motorista|driver ?_?name)\b/), ri = low.search(/\b(regiao|area|cluster|bairro|zona)\b/);
     if (!/\d{4}/.test(raw) && !/:/.test(raw) && ni >= 0 && (ri >= 0 || /\b(tel\w*|contato|celular|fone|numero|whatsapp|id)\b/.test(low))) { regFirst = ri >= 0 && ri < ni; continue; } // cabeçalho
     let s = raw.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').replace(/\d{3}\.\d{3}\.\d{3}-\d{2}/g, '\t').replace(/\s*[-–]\s*z\b/gi, '')
@@ -1393,13 +1411,14 @@ function parseCad(text, strict) {
 }
 function mergeCad(list) {
   let nw = 0, up = 0, seq = CAD.reduce((m, c) => Math.max(m, c.c), 0);
-  const byId = new Map(), byNN = new Map();
+  const byId = new Map(), byNN = new Map(), fresh = new Set();
   CAD.forEach(c => { if (c.id) byId.set(c.id, c); if (c.name) byNN.set(normName(c.name), c); });
   for (const e of list) {
     const nn = normName(e.name); let c = e.id && byId.get(e.id);
     if (!c && nn) { const x = byNN.get(nn); if (x && !(x.id && e.id && x.id !== e.id)) c = x; }
     if (c) up++; else { c = {c: ++seq, id: '', name: '', tel: '', veh: '', reg: []}; CAD.push(c); nw++; }
     if (e.id) c.id = e.id; if (e.name) c.name = e.name; if (e.tel) c.tel = e.tel; if (e.veh) c.veh = e.veh;
+    if (e.full && e.reg.length && !fresh.has(c)) { c.reg = []; fresh.add(c); } // lista nova: vale a escolha de clusters mais recente
     e.reg.map(g => g.trim()).filter(Boolean).forEach(g => { if (!c.reg.some(x => clKey(x) === clKey(g))) c.reg.push(g); });
     c.at = Date.now(); if (c.id) byId.set(c.id, c); if (c.name) byNN.set(normName(c.name), c);
   }
@@ -1462,7 +1481,7 @@ async function cadLoadFile(f) {
       if (!t.trim()) { $('#cadInfo').textContent = 'Esse PDF é uma imagem (foto ou escaneado), sem texto para ler. Exporte o PDF direto da planilha ou cole os dados no quadro ao lado.'; return; }
     } else if (/\.xlsx?$/i.test(f.name)) {
       await loadSheetJS(); const wb = XLSX.read(await f.arrayBuffer(), {type: 'array'});
-      t = wb.SheetNames.map(n => XLSX.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: false, defval: ''}).map(r => r.join('\t').replace(/\n/g, ' ')).join('\n')).join('\n');
+      t = wb.SheetNames.map(n => XLSX.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: true, defval: ''}).map(r => r.join('\t').replace(/\n/g, ' ')).join('\n')).join('\n');
     } else { const x = (await f.text()).replace(/^\uFEFF/, ''), l0 = x.split('\n')[0]; t = parseDelimited(x, l0.includes('\t') ? '\t' : l0.includes(';') ? ';' : ',').map(r => r.join('\t').replace(/\n/g, ' ')).join('\n'); }
     cadDone(parseCad(t, true), f.name);
   } catch (e) { $('#cadInfo').textContent = 'Não consegui ler esse arquivo. Confira se ele abre normalmente e se não tem senha.'; toast('Não consegui ler o arquivo.', true); }
