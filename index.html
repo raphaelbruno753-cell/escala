@@ -172,7 +172,7 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
 .dupres{overflow:auto;border:1px solid var(--bd);border-radius:6px;background:#fff}
 .dupres table.res{border:0}
 .sugtop{display:flex;gap:12px;align-items:stretch}
-#taSug{height:24vh;min-height:110px}
+#taSug{height:24vh;min-height:110px;flex:1 0 auto}
 .sugopt{width:340px;gap:8px;flex:none}
 .sugopt label{display:flex;flex-direction:column;gap:3px;font-size:12.5px}
 .sugopt label.row{flex-direction:row;align-items:center;gap:6px}
@@ -198,6 +198,11 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed;font-siz
 .cp.go{background:#8430ce;border-color:#8430ce;color:#fff;font-weight:700}
 .tel{color:#137333;font-weight:600;text-decoration:none;white-space:nowrap}
 .tel:hover{text-decoration:underline}
+.cadbox .fora{color:#b3261e;font-weight:700}.cadbox .disp{color:#137333;font-weight:700}
+.wa{background:#1fa855;border:1px solid #1fa855;color:#fff;border-radius:5px;padding:2px 8px;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap}
+.wa:hover{background:#178a45}.wa.ja{background:#fff;color:#137333}
+.area{margin-top:5px;font-size:12px}.area summary{cursor:pointer;color:#8430ce;font-weight:600}
+.area .cadbox{margin:4px 0 0;padding:3px 6px;border-left:3px solid #8430ce;background:#fbf7ff}
 .mods{display:flex;gap:5px;flex-wrap:wrap}
 .at{font-family:Consolas,monospace;font-size:12px;white-space:nowrap}
 #v-cad{overflow:auto}
@@ -381,6 +386,7 @@ header{flex-wrap:wrap;gap:4px 14px}.tabs{flex-wrap:wrap}.tabs button{white-space
         <div><div style="font-size:12.5px;margin-bottom:4px">Modais que eu quero escalar <span class="small">(pode marcar mais de um)</span></div><div class="mods" id="sugMods"></div></div>
         <label class="row"><input type="checkbox" id="sugModal"> Motorista com o mesmo modal da rota</label>
         <div class="small">Fica fora da sugestão: quem o robô chamou, quem já está em "Escalados manualmente", quem já está numa linha colada, quem está pintado de verde ou vermelho na Base e quem não tem horário na data. Copiar uma sugestão já marca como escalado.</div>
+        <div class="small">🟩 verde: está na disponibilidade · 🟪 roxo: faz a área pelo cadastro, mande mensagem e confirme antes de seguir.</div>
         <div class="small" id="sugInfo"></div>
         <button class="btn pri" id="btnSugCopy">📋 Copiar sugestão (ID ⇥ Nome)</button>
         <button class="btn" id="btnSugMark">✔ Marcar sugeridos como escalados</button>
@@ -424,7 +430,7 @@ const COLOR_NAMES = {1: 'Verde (Escalado)', 2: 'Amarelo (Reserva)', 3: 'Vermelho
 const LS = 'escalaDisp_v1';
 const DEF = () => ({tab: 'escala', robo: '', manual: '', colors: {}, sel: [], colF: {}, sort: null,
   quick: {cl: [], veh: [], nd: [], cor: [], q: '', hide: true}, colW: {}, fmt: 'tab', take: 5,
-  dupText: '', sugText: '', sugDate: '', sugModal: true, sugOv: {}, sugCopied: {}, sugMarked: {}, sugMods: [], sugNo: {}});
+  dupText: '', sugText: '', sugDate: '', sugModal: true, sugOv: {}, sugCopied: {}, sugMarked: {}, sugMods: [], sugNo: {}, sugMsg: {}});
 let S;
 try { S = Object.assign(DEF(), JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) { S = DEF(); }
 S.quick = Object.assign(DEF().quick, S.quick || {});
@@ -445,7 +451,7 @@ function saveBase() {
 window.addEventListener('beforeunload', saveNow);
 
 /* ===================== desfazer ===================== */
-const UK = ['robo', 'manual', 'colors', 'sel', 'colF', 'sort', 'quick', 'sugText', 'sugOv', 'sugCopied', 'sugMarked', 'sugDate', 'sugDateDay', 'sugModal', 'dupText', 'sugMods', 'sugNo'];
+const UK = ['robo', 'manual', 'colors', 'sel', 'colF', 'sort', 'quick', 'sugText', 'sugOv', 'sugCopied', 'sugMarked', 'sugDate', 'sugDateDay', 'sugModal', 'dupText', 'sugMods', 'sugNo', 'sugMsg'];
 const UNDO = [];
 let undoHold = false; // ação composta: só o primeiro passo entra no histórico
 const snap = () => JSON.stringify(UK.map(k => S[k]));
@@ -474,7 +480,7 @@ function undo() {
 const linkId = u => { const p = parseLink(u); return p ? p.id + '#' + p.gid : String(u || '').trim(); };
 // zera o trabalho do dia (cores, listas, sugestões), mantendo só as preferências de tela
 function resetWork() {
-  Object.assign(S, {colors: {}, robo: '', manual: '', sel: [], colF: {}, sort: null, sugText: '', sugOv: {}, sugCopied: {}, sugMarked: {}, dupText: '', sugMods: [], sugNo: {}});
+  Object.assign(S, {colors: {}, robo: '', manual: '', sel: [], colF: {}, sort: null, sugText: '', sugOv: {}, sugCopied: {}, sugMarked: {}, dupText: '', sugMods: [], sugNo: {}, sugMsg: {}});
   S.quick = Object.assign(DEF().quick, {hide: S.quick.hide});
   $('#taRobo').value = $('#taManual').value = $('#taSug').value = $('#taDup').value = $('#q').value = '';
   UNDO.length = 0; updUndo();
@@ -1059,10 +1065,11 @@ function computeSug() {
   const no = S.sugNo || (S.sugNo = {});
   // primeiro quem tem essa região mais no começo da lista de clusters dele
   // (quem está "Not Available" na data fica por último; quem tem horário na data desempata na frente)
-  const cadMemo = new Map(), stDay = p => { const t = p.base && dc >= 0 && p.base.dc[dc] ? p.base.dc[dc].type : ''; return t === 'na' ? 2 : t === 'ok' ? 0 : 1; };
+  const candS = new Set(cands), cadMemo = new Map(), stDay = p => { const t = p.base && dc >= 0 && p.base.dc[dc] ? p.base.dc[dc].type : ''; return t === 'na' ? 2 : t === 'ok' ? 0 : 1; };
   const cadRank = (p, rt) => p.reg.indexOf(regFor(p, rt)) + 1;
   const cadFor = rt => {
-    if (!cadMemo.has(rt.k)) cadMemo.set(rt.k, cadFree.filter(p => modalOk(rt, p) && regFor(p, rt)).map(p => ({p, rank: cadRank(p, rt), s: stDay(p)}))
+    // quem já aparece como opção da base (disponível nessa área) não repete aqui
+    if (!cadMemo.has(rt.k)) cadMemo.set(rt.k, cadFree.filter(p => modalOk(rt, p) && regFor(p, rt) && !(p.base && p.base.clKeys.includes(rt.key) && candS.has(p.base))).map(p => ({p, rank: cadRank(p, rt), s: stDay(p)}))
       .sort((a, b) => (a.s === 2) - (b.s === 2) || a.rank - b.rank || a.s - b.s).map(x => x.p));
     return cadMemo.get(rt.k);
   };
@@ -1083,7 +1090,9 @@ function computeSug() {
       put(o, p);
     }
   }
-  return {routes, cands, asg, cadFor, cadRank, ppl};
+  // fazem a área da rota, mas não têm horário na data; quem já está em qualquer rota, no robô ou escalado não entra
+  const foraFor = rt => cadFor(rt).filter(p => stDay(p) !== 0 && !clash(p));
+  return {routes, cands, asg, cadFor, cadRank, ppl, foraFor};
 }
 const telLink = t => { const d = String(t || '').replace(/\D/g, ''); return !d ? '' : d.length >= 10 ? `<a class="tel" href="https://wa.me/${d.length > 11 ? d : '55' + d}" target="_blank" rel="noopener" title="Abrir no WhatsApp">📞 ${esc(t)}</a>` : `<span class="tel">📞 ${esc(t)}</span>`; };
 function renderMods(all) {
@@ -1099,7 +1108,7 @@ function renderSug() {
   fillSugDates();
   $('#sugModal').checked = !!S.sugModal;
   SUG = computeSug();
-  const {cands, asg, cadFor, cadRank} = SUG, allRt = SUG.routes, routes = SUG.vis = allRt.filter(rtShown);
+  const {cands, asg, cadFor, cadRank, foraFor} = SUG, allRt = SUG.routes, routes = SUG.vis = allRt.filter(rtShown);
   renderMods(allRt);
   const dc = sugDateCol();
   $('#sugCnt').textContent = allRt.length ? allRt.length + ' linhas' + (routes.length < allRt.length ? ` · ${allRt.length - routes.length} escondidas pelo modal` : '') : '';
@@ -1135,6 +1144,17 @@ function renderSug() {
   SUG.ppl.forEach(p => { if (p.tel) { p.id && telId.set(p.id, p.tel); p.nn && telNN.set(p.nn, p.tel); } });
   const telOf = r => r.tel || telId.get(r.id) || telNN.get(r.nn) || '';
   const stOf = r => { const b = r.cad ? r.base : r; return !b ? 'não está na base do dia' : dc >= 0 && b.dc[dc] ? String(BASE.rows[b.i][dc] || 'sem horário').replace(/\n/g, ' / ') : ''; };
+  // frase clara: está ou não na disponibilidade do dia
+  const sitOf = p => { const t = p.base && dc >= 0 && p.base.dc[dc] ? p.base.dc[dc].type : '';
+    return t === 'ok' ? '<span class="disp">e está disponível</span>' : dc < 0 && p.base ? '<span class="small">(disponibilidade ignorada)</span>' :
+      `mas <span class="fora">${!p.base ? 'NÃO está na disponibilidade' : t === 'na' ? 'está como NÃO DISPONÍVEL' : t === 'pend' ? 'está PENDENTE na disponibilidade' : 'está SEM HORÁRIO na disponibilidade'}</span>`; };
+  const msgBtn = (p, rt) => {
+    const dg = String(p.tel || '').replace(/\D/g, ''); if (dg.length < 10) return p.tel ? `<span class="tel">📞 ${esc(p.tel)}</span><span class="small">(falta o DDD)</span>` : '<span class="small">sem telefone no cadastro</span>';
+    const nm = p.name.split(' ')[0].toLowerCase().replace(/^./, c => c.toUpperCase()), dt = dc >= 0 ? (D.H[dc].match(/^(\d{4})-(\d{1,2})-(\d{1,2})/) || []) : [];
+    const txt = `Olá, ${nm}! Tudo bem? Temos uma rota em ${rt.bairro || rt.cl}${rt.modal ? ` (${rt.modal})` : ''}${dt[3] ? ` para o dia ${pad2(dt[3])}/${pad2(dt[2])}` : ''}. Você tem disponibilidade para fazer?`;
+    const ja = (S.sugMsg || {})[p.ov];
+    return `<span class="tel">📞 ${esc(p.tel)}</span><a class="wa${ja ? ' ja' : ''}" data-msg="${esc(p.ov)}" data-rt="${esc(rt.rota || 'linha ' + rt.line)}" href="https://wa.me/${dg.length > 11 ? dg : '55' + dg}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">💬 ${ja ? 'Mandar de novo' : 'Enviar mensagem'}</a>${ja ? `<span class="small">✓ mensagem aberta (${esc(ja)})</span>` : ''}`;
+  };
   const prioTag = n => n ? `<span class="prio p${Math.min(n, 4)}">${n}ª opção</span>` : '<span class="small">fora dos clusters dele</span>';
   const cop = S.sugCopied || {};
   $('#sugSelN').textContent = routes.filter(rt => cop[rt.k]).length;
@@ -1185,9 +1205,13 @@ function renderSug() {
     sel += '</select>';
     const disp = a ? esc(stOf(a.r)) : '';
     const cls = a ? (a.cad ? 's-cad' : a.manual ? 's-man' : 's-ok') : 's-none';
-    if (a && a.cad && !a.manual) sel = `<div class="cadbox"><span class="tag cad">DO CADASTRO</span><b>${esc(a.r.name)}</b> faz ${esc(regFor(a.r, rt) || rt.cl)} ${telLink(a.r.tel) || '<span class="small">sem telefone</span>'}` + (!a.r.id && idSolto.length ? `<span class="small" title="${esc(idSolto.join(', '))}">⚠ sem ID: confira se não é um dos ${idSolto.length} IDs do robô sem nome</span>` : '') +
+    if (a && a.cad && !a.manual) sel = `<div class="cadbox"><span class="tag cad">DO CADASTRO</span><span><b>${esc(a.r.name)}</b> faz ${esc(regFor(a.r, rt) || rt.cl)}, ${sitOf(a.r)}</span> ${msgBtn(a.r, rt)}` + (!a.r.id && idSolto.length ? `<span class="small" title="${esc(idSolto.join(', '))}">⚠ sem ID: confira se não é um dos ${idSolto.length} IDs do robô sem nome</span>` : '') +
       `<button class="cp go" data-cad="go" data-k="${esc(rt.k)}">✔ Seguir</button><button class="cp" data-cad="no" data-k="${esc(rt.k)}">✖ Não</button></div>` + sel;
     else if (a && telOf(a.r)) sel += ` ${telLink(telOf(a.r))}`;
+    const fora = a && a.marked ? [] : foraFor(rt);
+    if (fora.length) sel += `<details class="area"${a ? '' : ' open'}><summary>📇 ${a && a.cad ? 'Mais ' : ''}${fora.length} ${fora.length > 1 ? 'fazem' : 'faz'} essa área, mas ${fora.length > 1 ? 'não estão' : 'não está'} na disponibilidade</summary>` +
+      fora.slice(0, 8).map(p => `<div class="cadbox"><span><b>${esc(p.name)}</b> <span class="small">${esc(p.id || 'sem ID')}</span> faz ${esc(regFor(p, rt))} (${cadRank(p, rt)}ª), ${sitOf(p)}</span> ${msgBtn(p, rt)}<button class="cp go" data-cad="pick" data-ov="${esc(p.ov)}" data-k="${esc(rt.k)}">✔ Seguir com ele</button></div>`).join('') +
+      (fora.length > 8 ? `<div class="small">e mais ${fora.length - 8} na lista de opções acima</div>` : '') + '</details>';
     h += `<tr class="${cls}${cc}">${base}<td>${sel}${!a ? `<div class="small">${opts.length ? 'Todos os candidatos já foram usados em outras rotas' : 'Ninguém disponível com esse cluster'}${(n => n ? ` · ${n} com "Pending" nessa data (dá para ligar e confirmar)` : '')(pendFor(rt))}</div>` : ''}</td>` +
          `<td>${a ? (a.cad ? prioTag(a.rank) + ' <span class="tag cad">CADASTRO</span>' : prioTag(a.rank)) + (a.marked ? ' <span class="tag esc">ESCALADO</span>' : a.manual ? ' <span class="small">(escolha sua)</span>' : '') : ''}</td><td>${disp}</td></tr>`;
   }
@@ -1354,7 +1378,7 @@ function cadPeople() {
       if (near.length === 1) b = near[0];
     }
     return {cad: c, bases: b ? [b] : [], ov: 'cad:' + c.c, key: b ? b.key : 'cad:' + c.c, id: c.id || (b ? b.id : ''), name: c.name || (b ? b.name : ''), nn: nn || (b ? b.nn : ''),
-      tel: c.tel, reg: c.reg, clKeys: [], base: b, veh: c.veh || (b ? b.veh : '')};
+      tel: c.tel, reg: b ? [...c.reg, ...b.clLabels.filter(g => !c.reg.some(x => clKey(x) === clKey(g)))] : c.reg, clKeys: [], base: b, veh: c.veh || (b ? b.veh : '')};
   });
 }
 // existe na lista alguém que pode ser essa pessoa (mesmo ID, ou nome igual/abreviado/com erro sem ID diferente)?
@@ -1734,9 +1758,18 @@ $('#btnSugSelAll').onclick = () => {
 };
 $('#sugTable').addEventListener('change', e => { if (e.target.matches('.sk')) setSugSel(e.target.dataset.k, e.target.checked); });
 $('#sugTable').addEventListener('click', async e => {
+  const mb = e.target.closest('a[data-msg]');
+  if (mb) { S.sugMsg = S.sugMsg || {}; S.sugMsg[mb.dataset.msg] = mb.dataset.rt; save(); setTimeout(renderSug, 300); return; }
   const cb = e.target.closest('[data-cad]');
   if (cb && SUG) {
-    const k = cb.dataset.k, a = SUG.asg.get(k); if (!a || !a.cad) return;
+    const k = cb.dataset.k, a = SUG.asg.get(k);
+    if (cb.dataset.cad === 'pick') {
+      SUG = computeSug(); // confere tudo de novo antes de escalar
+      const rt = SUG.routes.find(x => x.k === k), p = rt && SUG.foraFor(rt).find(x => x.ov === cb.dataset.ov);
+      if (!p) { toast('Esse motorista já foi usado em outro lugar. Atualizei a lista.', true); renderSug(); return; }
+      markSug([[k, {r: p, cad: true}]]); toast(`${p.name} escalado nessa rota.${p.id ? '' : ' Atenção: ele está sem ID no cadastro.'}`); return;
+    }
+    if (!a || !a.cad) return;
     if (cb.dataset.cad === 'go') { markSug([[k, a]]); toast(`${a.r.name} escalado nessa rota.${a.r.id ? '' : ' Atenção: ele está sem ID no cadastro.'}`); }
     else { pushUndo(`recusar ${a.r.name}`); S.sugNo[k + '|' + a.r.ov] = 1; save(); renderSug(); }
     return;
