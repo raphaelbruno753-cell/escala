@@ -549,6 +549,28 @@ function lev2(a, b) { // distância de edição, só interessa até 2
   }
   return p[b.length];
 }
+// dois nomes podem ser a mesma pessoa? igual, abreviado (LUCIO JUSTINO = LUCIO PAULO DE JESUS JUSTINO) ou com erro de digitação
+const sigC = new Map();
+function sigT(nn) { let t = sigC.get(nn); if (!t) { if (sigC.size > 20000) sigC.clear(); t = [...new Set(nn.split(' ').filter(w => w.length > 1 && !STOPW.has(w) && !/\d/.test(w)))]; sigC.set(nn, t); } return t; }
+function mayBe(a, b) {
+  if (!a || !b) return false;
+  if (a === b || (a.length >= 10 && b.length >= 10 && lev2(a, b) <= 2)) return true;
+  let s = sigT(a), l = sigT(b); if (s.length > l.length) [s, l] = [l, s];
+  return s.length >= 2 && s.every(w => l.some(v => v === w || (w.length >= 5 && v.length >= 5 && lev2(w, v) <= 1)));
+}
+// índice por palavra: acha rápido quem da lista pode ser o nome procurado
+function nameIdx(items) {
+  const ex = new Map(), tk = new Map(), put = (m, k, x) => { const l = m.get(k); l ? l.push(x) : m.set(k, [x]); };
+  items.forEach(x => { if (x.nn) { put(ex, x.nn, x); sigT(x.nn).forEach(t => put(tk, t, x)); } });
+  return nn => {
+    if (!nn) return [];
+    const T = sigT(nn), n = new Map(), out = new Set(ex.get(nn) || []);
+    T.forEach(t => (tk.get(t) || []).forEach(x => n.set(x, (n.get(x) || 0) + 1)));
+    n.forEach((c, x) => { if (c >= Math.max(1, Math.min(T.length, sigT(x.nn).length) - 1) && mayBe(nn, x.nn)) out.add(x); });
+    return [...out];
+  };
+}
+const diffId = (a, b) => !!(a.id && b.id && a.id !== b.id);
 function matchList(list, pool) {
   const byId = new Map(), byNN = new Map(), put = (m, k, p) => { const l = m.get(k); l ? l.push(p) : m.set(k, [p]); };
   pool.forEach(p => { if (p.id) put(byId, p.id, p); if (p.nn) put(byNN, p.nn, p); });
@@ -604,6 +626,7 @@ function analyze() {
   const RM = D && matchList(R, D.rows), MM = D && matchList(M, D.rows);
   M.forEach((m, i) => {
     if (D && !m.robo) m.robo = [...MM.hits[i]].some(p => RM.sure.has(p));
+    if (D) M.forEach((o, j) => { if (j !== i && !m.dup.includes(o.line) && [...MM.hits[j]].some(p => MM.hits[i].has(p))) m.dup.push(o.line); });
     m.conf = [...M.filter(o => o !== m && conflict(o, m)).map(o => `linha ${o.line} (ID ${o.id})`),
               ...R.filter(r => conflict(r, m)).map(r => `robô linha ${r.line} (ID ${r.id})`)];
   });
@@ -708,7 +731,9 @@ function buildD() {
 // marca na base quem o robô chamou, quem está escalado e quem PODE ser um deles (nome parecido): todos ficam fora da sugestão
 function refreshLinks() {
   if (!D || !A.RM) return;
-  const {RM, MM} = A;
+  const {RM, MM} = A, rid = new Set(), rnn = new Set();
+  parseRoutes(S.sugText).forEach(rt => { if (rt.fill) { rt.id && rid.add(rt.id); rt.name && rnn.add(normName(rt.name)); } });
+  D.rows.forEach(r => { r.inRt = rid.has(r.id) || rnn.has(r.nn); });
   D.rows.forEach(r => { r.isRobo = RM.sure.has(r); r.isEsc = MM.sure.has(r); r.maybeR = !r.isRobo && RM.amb.has(r); r.maybeM = !r.isEsc && MM.amb.has(r); });
 }
 
@@ -920,9 +945,11 @@ function parseRoutes(text) {
       const l = cells.map(c => c !== clCell && c.includes(' ') && D.byNN.get(normName(c))).find(Boolean);
       if (l && l[0].id) { id = l[0].id; name = l[0].name; }
     }
-    const cl = clNorm(clCell), nx = clCell ? cells[cells.indexOf(clCell) + 1] || '' : '';
+    const cl = clNorm(clCell), ci = cells.indexOf(clCell), nx = clCell ? cells[ci + 1] || '' : '';
+    if (!id && clCell && cells.length > 5) // tem nome de alguém que não está na base (depois do bairro): também é rota com motorista
+      name = cells.slice(ci + 2).find(c => /^[A-Za-zÀ-ú'.]{2,}( [A-Za-zÀ-ú'.]+)+$/.test(c) && !MODAIS.test(c) && !(D && (D.clusters.has(clKey(clNorm(c))) || D.vehs.has(c.toUpperCase())))) || '';
     const bairro = /^[A-Za-zÀ-ú .']{3,}$/.test(nx) && !MODAIS.test(nx) ? nx : '';
-    out.push({line: i + 1, k: (i + 1) + '|' + raw, cl, key: clKey(cl), bairro, rota, at, modal, id, name});
+    out.push({line: i + 1, k: (i + 1) + '|' + raw, cl, key: clKey(cl), bairro, rota, at, modal, id, name, fill: !!(id || name)});
   });
   return out;
 }
@@ -966,13 +993,15 @@ function computeSug() {
     if (seenId.has(r.id) || (r.nn && seenNN.has(r.nn))) return false;
     seenId.add(r.id); r.nn && seenNN.add(r.nn); return true;
   });
-  // cadastro: mesmas travas da base
-  const ppl = cadPeople(), CR = matchList(A.R, ppl), CM = matchList(A.M, ppl);
-  const cadBlockR = p => CR.sure.has(p) || CR.amb.has(p) || !!(p.base && (p.base.isRobo || p.base.maybeR));
-  const cadFree = ppl.filter(p => p.name && !cadBlockR(p) && !CM.sure.has(p) && !CM.amb.has(p) && !(p.base && (p.base.isEsc || p.base.maybeM)) &&
-    !(p.id && usedId.has(p.id)) && !usedNN.has(p.nn) && S.colors[p.key] !== 3 && S.colors[p.key] !== 1);
+  // cadastro: mesmas travas da base, contando também nome abreviado ou com erro de digitação
+  const ppl = cadPeople(), CB = cadBusy(ppl), cadBlockR = CB.robo;
+  const fills = routes.filter(rt => rt.fill).map(rt => ({id: rt.id, nn: normName(rt.name)})), inFill = hitIdx(fills);
+  const cadFree = ppl.filter(p => p.name && !cadBlockR(p) && !CB.esc(p) && !inFill(p) && !p.bases.some(b => b.inRt || [1, 3].includes(S.colors[b.key])) &&
+    S.colors[p.key] !== 3 && S.colors[p.key] !== 1);
+  // já está em alguma rota (mesmo com o nome escrito de outro jeito)?
+  const clash = p => [...asg.values()].some(a => a && (a.r === p || a.r.key === p.key || (p.bases || [p]).includes(a.r) || (a.r.bases || []).some(b => (p.bases || [p]).includes(b)) || (p.id && p.id === a.r.id) || (!diffId(p, a.r) && mayBe(p.nn, a.r.nn))));
   cands.forEach(r => r.ns = nsC >= 0 ? (parseFloat(String(BASE.rows[r.i][nsC]).replace(',', '.')) || 0) : 0);
-  const open = routes.filter(rt => !rt.id && rt.key);
+  const open = routes.filter(rt => !rt.fill && rt.key);
   const asg = new Map(), taken = new Set(), ov = S.sugOv || (S.sugOv = {}), mk = S.sugMarked || (S.sugMarked = {});
   const roboId = new Set(), roboNN = new Set();
   A.R.forEach(e => { e.id && roboId.add(e.id); e.nn && roboNN.add(e.nn); });
@@ -983,13 +1012,13 @@ function computeSug() {
     if (ov[rt.k] === '') { asg.set(rt.k, null); continue; }
     if (ov[rt.k].startsWith('cad:')) { // escolhido do cadastro
       const p = ppl.find(x => x.ov === ov[rt.k]);
-      const good = p && !taken.has(p.key) && !cadBlockR(p) && !(p.id && roboId.has(p.id)) && (mk[rt.k] ? S.colors[p.key] === 1 && (p.base || CM.sure.has(p)) : cadFree.includes(p));
+      const good = p && !taken.has(p.key) && !clash(p) && !cadBlockR(p) && !inFill(p) && (mk[rt.k] ? S.colors[p.key] === 1 && (p.base || CB.esc(p)) : cadFree.includes(p));
       if (!good) { delete ov[rt.k]; delete mk[rt.k]; continue; }
-      asg.set(rt.k, {r: p, rank: 0, manual: true, marked: !!mk[rt.k], cad: true}); taken.add(p.key); continue;
+      asg.set(rt.k, {r: p, rank: 0, manual: true, marked: !!mk[rt.k], cad: true}); taken.add(p.key); p.bases.forEach(b => taken.add(b.key)); continue;
     }
     const r = D.rows.find(x => x.key === ov[rt.k]);
     // escalado por aqui: só vale enquanto continuar verde; escolha sua: só vale se ninguém escalou ele em outro lugar
-    const ok = r && !taken.has(r.key) && !inRobo(r) && (mk[rt.k] ? S.colors[r.key] === 1 : cands.includes(r));
+    const ok = r && !taken.has(r.key) && !clash(r) && !inRobo(r) && !r.inRt && (mk[rt.k] ? S.colors[r.key] === 1 : cands.includes(r));
     if (!ok) { delete ov[rt.k]; delete mk[rt.k]; continue; }
     asg.set(rt.k, {r, rank: r.clKeys.indexOf(rt.key) + 1, manual: true, marked: !!mk[rt.k]}); taken.add(r.key);
   }
@@ -1026,13 +1055,13 @@ function computeSug() {
   };
   for (const rt of auto) if (!asg.has(rt.k)) aug(rt.k, new Set());
   // rota sem ninguém da base: propõe alguém do cadastro que faz essa região (você confirma)
-  const inUse = new Set([...asg.values()].filter(Boolean).map(a => a.r.key));
+
   const no = S.sugNo || (S.sugNo = {});
   const cadFor = rt => cadFree.filter(p => modalOk(rt, p) && regFor(p, rt));
   for (const rt of auto) {
     if (asg.has(rt.k)) continue;
-    const p = cadFor(rt).find(x => !inUse.has(x.key) && !no[rt.k + '|' + x.ov]);
-    if (p) { asg.set(rt.k, {r: p, rank: 0, cad: true}); inUse.add(p.key); }
+    const p = cadFor(rt).find(x => !no[rt.k + '|' + x.ov] && !clash(x));
+    if (p) asg.set(rt.k, {r: p, rank: 0, cad: true});
   }
   return {routes, cands, asg, cadFor, ppl};
 }
@@ -1040,7 +1069,7 @@ const telLink = t => { const d = String(t || '').replace(/\D/g, ''); return !d ?
 function renderMods(all) {
   const cnt = new Map();
   if (D) D.vehs.forEach((n, v) => cnt.set(v, 0));
-  all.forEach(rt => rt.modal && cnt.set(rt.modal, (cnt.get(rt.modal) || 0) + (rt.id ? 0 : 1)));
+  all.forEach(rt => rt.modal && cnt.set(rt.modal, (cnt.get(rt.modal) || 0) + (rt.fill ? 0 : 1)));
   S.sugMods.forEach(v => cnt.has(v) || cnt.set(v, 0));
   $('#sugMods').innerHTML = cnt.size ? `<button class="chip${S.sugMods.length ? '' : ' on'}" data-m="">Todos</button>` +
     [...cnt].sort((a, b) => b[1] - a[1] || coll.compare(a[0], b[0])).map(([v, n]) => `<button class="chip${S.sugMods.includes(v) ? ' on' : ''}" data-m="${esc(v)}">${esc(v)}${n ? `<small>${n} rota${n > 1 ? 's' : ''}</small>` : ''}</button>`).join('')
@@ -1062,9 +1091,11 @@ function renderSug() {
     if (miss.length) t += ` ⚠ ${miss.length} do robô não achados na base: ${miss.slice(0, 5).map(e => (e.id + ' ' + e.name).trim()).join('; ')}${miss.length > 5 ? '…' : ''}.`;
     $('#sugInfo').textContent = t;
   } else $('#sugInfo').textContent = 'Carregue a base na aba "Base de Disponibilidade" primeiro.';
-  const open = routes.filter(rt => !rt.id && rt.key);
+  const open = routes.filter(rt => !rt.fill && rt.key);
   const got = open.map(rt => asg.get(rt.k)).filter(Boolean), prop = got.filter(a => a.cad && !a.manual).length, filled = got.length - prop;
-  const noCl = routes.filter(rt => !rt.id && !rt.key).length;
+  const noCl = routes.filter(rt => !rt.fill && !rt.key).length;
+  // robô mandou só o número e ninguém sabe de quem é: quem está no cadastro sem ID pode ser um deles
+  const idSolto = D ? A.RM.miss.filter(e => e.id && !e.nn && !SUG.ppl.some(p => p.id === e.id)).map(e => e.id) : [];
   $('#sugCounters').innerHTML = routes.length ?
     `<div class="cnt"><b>${routes.length}</b><span>Linhas coladas</span></div>` +
     `<div class="cnt"><b>${open.length}</b><span>Rotas sem motorista</span></div>` +
@@ -1114,7 +1145,7 @@ function renderSug() {
     const btns = (rt.id || a0) ? `<input type="checkbox" class="sk" data-k="${esc(rt.k)}" title="Selecionar"${cop[rt.k] ? ' checked' : ''}><button class="cp main" data-cp="both" data-k="${esc(rt.k)}" title="Copia ID e nome (caem em 2 colunas)">${cop[rt.k] ? '✓' : '📋'} ID+Nome</button><button class="cp" data-cp="id" data-k="${esc(rt.k)}">ID</button><button class="cp" data-cp="nome" data-k="${esc(rt.k)}">Nome</button>` : '';
     const base = `<td class="ln">${rt.line}</td><td style="white-space:nowrap"><b>${esc(rt.rota)}</b></td><td class="at">${esc(rt.at)}</td><td>${esc(rt.cl || '—')}</td><td>${esc(rt.modal)}</td><td class="cpc">${btns}</td>`;
     const cc = cop[rt.k] ? ' copied' : '';
-    if (rt.id) { h += `<tr class="s-fill${cc}">${base}<td colspan="3">Já tem motorista: ${esc(rt.id)} ${esc(rt.name)}${fillWarn(rt)}</td></tr>`; continue; }
+    if (rt.fill) { h += `<tr class="s-fill${cc}">${base}<td colspan="3">Já tem motorista: ${esc(rt.id)} ${esc(rt.name)}${fillWarn(rt)}</td></tr>`; continue; }
     if (!rt.key) { h += `<tr class="s-none">${base}<td colspan="3">Não achei o cluster dessa linha na base.</td></tr>`; continue; }
     const a = asg.get(rt.k);
     const opts = cands.filter(r => modalOk(rt, r) && r.clKeys.includes(rt.key))
@@ -1128,13 +1159,13 @@ function renderSug() {
     }
     const cads = cadFor(rt); if (a && a.cad && !cads.includes(a.r)) cads.unshift(a.r);
     if (cads.length) sel += '<optgroup label="📇 Do cadastro (fazem essa região)">' + cads.map(p => {
-      const w = where.get(p.key);
+      const w = where.get(p.key) || p.bases.map(b => where.get(b.key)).find(Boolean);
       return `<option value="${esc(p.ov)}"${a && a.cad && a.r === p ? ' selected' : ''}>${esc(p.id || 'sem ID')} · ${esc(p.name)}${p.tel ? ' · ' + esc(p.tel) : ''}${w && w !== String(rt.line) ? ` (está na linha ${w})` : ''}</option>`;
     }).join('') + '</optgroup>';
     sel += '</select>';
     const disp = a ? esc(stOf(a.r)) : '';
     const cls = a ? (a.cad ? 's-cad' : a.manual ? 's-man' : 's-ok') : 's-none';
-    if (a && a.cad && !a.manual) sel = `<div class="cadbox"><span class="tag cad">DO CADASTRO</span><b>${esc(a.r.name)}</b> faz ${esc(regFor(a.r, rt) || rt.cl)} ${telLink(a.r.tel) || '<span class="small">sem telefone</span>'}` +
+    if (a && a.cad && !a.manual) sel = `<div class="cadbox"><span class="tag cad">DO CADASTRO</span><b>${esc(a.r.name)}</b> faz ${esc(regFor(a.r, rt) || rt.cl)} ${telLink(a.r.tel) || '<span class="small">sem telefone</span>'}` + (!a.r.id && idSolto.length ? `<span class="small" title="${esc(idSolto.join(', '))}">⚠ sem ID: confira se não é um dos ${idSolto.length} IDs do robô sem nome</span>` : '') +
       `<button class="cp go" data-cad="go" data-k="${esc(rt.k)}">✔ Seguir</button><button class="cp" data-cad="no" data-k="${esc(rt.k)}">✖ Não</button></div>` + sel;
     else if (a && telOf(a.r)) sel += ` ${telLink(telOf(a.r))}`;
     h += `<tr class="${cls}${cc}">${base}<td>${sel}${!a ? `<div class="small">${opts.length ? 'Todos os candidatos já foram usados em outras rotas' : 'Ninguém disponível com esse cluster'}${(n => n ? ` · ${n} com "Pending" nessa data (dá para ligar e confirmar)` : '')(pendFor(rt))}</div>` : ''}</td>` +
@@ -1296,10 +1327,25 @@ function saveCad() { try { localStorage.setItem(LS + '_cad', JSON.stringify(CAD)
 function cadPeople() {
   return CAD.map(c => {
     const nn = normName(c.name), l = D && nn && D.byNN.get(nn);
-    const b = D && (c.id ? D.byId.get(c.id) : l && l.length === 1 ? l[0] : null) || null;
-    return {cad: c, ov: 'cad:' + c.c, key: b ? b.key : 'cad:' + c.c, id: c.id || (b ? b.id : ''), name: c.name || (b ? b.name : ''), nn: nn || (b ? b.nn : ''),
+    let b = D && ((c.id && D.byId.get(c.id)) || (l && l.length === 1 && !diffId(c, l[0]) ? l[0] : null)) || null, near = [];
+    if (D && !b && nn) { // nome escrito diferente da base: se só um bate, é ele; se vários, qualquer um deles ocupado bloqueia
+      if (!D.nIdx) { D.nIdx = nameIdx(D.rows); D.nMemo = new Map(); }
+      near = D.nMemo.get(nn) || D.nIdx(nn); D.nMemo.set(nn, near); near = near.filter(r => !diffId(c, r));
+      if (near.length === 1) b = near[0];
+    }
+    return {cad: c, bases: b ? [b] : [], ov: 'cad:' + c.c, key: b ? b.key : 'cad:' + c.c, id: c.id || (b ? b.id : ''), name: c.name || (b ? b.name : ''), nn: nn || (b ? b.nn : ''),
       tel: c.tel, reg: c.reg, clKeys: [], base: b, veh: c.veh || (b ? b.veh : '')};
   });
+}
+// existe na lista alguém que pode ser essa pessoa (mesmo ID, ou nome igual/abreviado/com erro sem ID diferente)?
+function hitIdx(list) {
+  const ids = new Set(list.map(e => e.id).filter(Boolean)), q = nameIdx(list), memo = new Map();
+  return p => { let v = memo.get(p); if (v === undefined) { v = (!!p.id && ids.has(p.id)) || q(p.nn).some(e => !diffId(e, p)); memo.set(p, v); } return v; };
+}
+function cadBusy(ppl) {
+  const R = hitIdx(A.R), M = hitIdx(A.M), CR = matchList(A.R, ppl), CM = matchList(A.M, ppl);
+  return {robo: p => CR.sure.has(p) || CR.amb.has(p) || R(p) || p.bases.some(b => b.isRobo || b.maybeR),
+          esc: p => CM.sure.has(p) || CM.amb.has(p) || M(p) || p.bases.some(b => b.isEsc || b.maybeM)};
 }
 const TEL_RE = /(?<!\d)(?:\+?55[ .-]*)?(?:\(\d{2,3}\)|0?\d{2})[ .-]*9?[ .-]?\d{4}[ .-]?\d{4}(?!\d)|(?<!\d)9?\d{4}-\d{4}(?!\d)/g;
 function fmtTel(t) {
@@ -1362,7 +1408,7 @@ function mergeCad(list) {
 function renderCad() {
   analyze(); refreshLinks();
   const q = normName($('#cadQ').value), qd = $('#cadQ').value.replace(/\D/g, ''), ppl = cadPeople();
-  const RM = matchList(A.R, ppl), MM = matchList(A.M, ppl);
+  const CB = cadBusy(ppl);
   const L = ppl.filter(p => !q || q.split(' ').every(w => (p.nn + ' ' + p.id + ' ' + normName(p.reg.join(' '))).includes(w)) || (qd.length > 3 && p.tel.replace(/\D/g, '').includes(qd)))
     .sort((a, b) => coll.compare(a.name, b.name));
   const noReg = CAD.filter(c => !c.reg.length).length;
@@ -1370,7 +1416,7 @@ function renderCad() {
   if (!L.length) { $('#cadTable').innerHTML = `<tr><td class="muted" style="padding:16px;text-align:center">${CAD.length ? 'Ninguém encontrado com essa pesquisa.' : 'Nenhum motorista cadastrado ainda. Cole no quadro acima ou suba o PDF.'}</td></tr>`; return; }
   $('#cadTable').innerHTML = '<thead><tr><th>ID</th><th>Nome</th><th>Telefone</th><th></th><th>Região que faz</th><th>Modal</th><th>Hoje</th><th></th></tr></thead><tbody>' + L.slice(0, 300).map(p => {
     const c = p.cad, col = S.colors[p.key];
-    const st = RM.sure.has(p) || (p.base && p.base.isRobo) ? '<span class="tag robo">ROBÔ</span>' : MM.sure.has(p) || col === 1 ? '<span class="tag esc">ESCALADO</span>' : p.base ? '<span class="small">na base do dia</span>' : '';
+    const st = CB.robo(p) ? '<span class="tag robo">ROBÔ</span>' : CB.esc(p) || col === 1 ? '<span class="tag esc">ESCALADO</span>' : p.base ? '<span class="small">na base do dia</span>' : '';
     const ed = (f, v, x = '') => `<td contenteditable="plaintext-only" data-f="${f}"${x}>${esc(v)}</td>`;
     return `<tr data-c="${c.c}">${ed('id', p.id, ' class="idc"')}${ed('name', p.name)}${ed('tel', c.tel)}<td>${c.tel ? telLink(c.tel).replace(/📞 [^<]*/, '📞 Chamar') : ''}</td>${ed('reg', c.reg.join(', '))}${ed('veh', c.veh)}<td>${st}</td><td><button class="cp" data-del="${c.c}" title="Apagar do cadastro">✕</button></td></tr>`;
   }).join('') + '</tbody>';
@@ -1496,13 +1542,13 @@ function selectedRows() {
   const s = new Set(S.sel), vis = D.vis.filter(r => s.has(r.key)), vk = new Set(vis.map(r => r.key));
   return [...vis, ...D.rows.filter(r => s.has(r.key) && !vk.has(r.key))];
 }
-const busyRow = r => r.isRobo || r.maybeR || r.isEsc || S.colors[r.key] === 1 || S.colors[r.key] === 3;
+const busyRow = r => r.isRobo || r.maybeR || r.maybeM || r.inRt || r.isEsc || S.colors[r.key] === 1 || S.colors[r.key] === 3;
 async function copySelected() {
   if (!D || !S.sel.length) { toast('Selecione motoristas primeiro (caixinha à esquerda).', true); return; }
   let rows = selectedRows(); const f = S.fmt;
   const busy = rows.filter(busyRow);
   if (busy.length) {
-    const why = r => r.isRobo ? 'robô chamou' : r.maybeR ? 'nome parecido na lista do robô' : S.colors[r.key] === 3 ? 'não usar' : 'já escalado';
+    const why = r => r.isRobo ? 'robô chamou' : r.maybeR ? 'nome parecido na lista do robô' : r.inRt ? 'já está em uma rota colada' : S.colors[r.key] === 3 ? 'não usar' : 'já escalado';
     const lst = busy.slice(0, 8).map(r => `• ${r.id} ${r.name} (${why(r)})`).join('\n') + (busy.length > 8 ? `\n… e mais ${busy.length - 8}` : '');
     const a = await ask(`${busy.length} dos selecionados NÃO estão livres:\n${lst}`, busy.length < rows.length ? ['Copiar só os livres', 'Copiar todos mesmo assim', 'Cancelar'] : ['Copiar mesmo assim', 'Cancelar']);
     if (a === 'Copiar só os livres') rows = rows.filter(r => !busyRow(r));
@@ -1574,7 +1620,7 @@ $('#btnDupClear').onclick = () => { S.dupText = ''; $('#taDup').value = ''; save
 
 // aba 4
 $('#taSug').value = S.sugText || '';
-$('#taSug').addEventListener('input', debounce(e => { S.sugText = e.target.value; save(); renderSug(); }, 200));
+$('#taSug').addEventListener('input', debounce(e => { S.sugText = e.target.value; save(); linksDirty = true; renderSug(); }, 200));
 $('#sugDate').addEventListener('change', e => {
   const d = new Date(); S.sugDateDay = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   S.sugDate = e.target.value; save(); renderSug();
@@ -1610,7 +1656,7 @@ $('#btnSugReset').onclick = () => {
 };
 function rowPair(rt) {
   if (!rt) return null;
-  if (rt.id) return {id: rt.id, name: rt.name};
+  if (rt.fill) return {id: rt.id, name: rt.name};
   const a = SUG.asg.get(rt.k); return a && !(a.cad && !a.manual) ? {id: a.r.id, name: a.r.name} : null;
 }
 const fmtPair = (p, mode) => !p ? '' : mode === 'id' ? p.id : mode === 'nome' ? p.name : `${p.id}\t${p.name}`;
@@ -1624,7 +1670,7 @@ async function sugCopyAll(mode) {
   const pairs = SUG.vis.filter(rt => sel[rt.k]).map(rowPair).filter(Boolean);
   if (!pairs.length) { toast('Nenhum selecionado. Clique no botão da linha ou na caixinha ☐ das linhas que quer copiar.', true); return; }
   if (!await copyText(pairs.map(p => fmtPair(p, mode)).join('\n'))) { toast('Não consegui copiar.', true); return; }
-  const n = markSug(SUG.vis.filter(rt => sel[rt.k] && !rt.id && rowPair(rt)).map(rt => [rt.k, SUG.asg.get(rt.k)]));
+  const n = markSug(SUG.vis.filter(rt => sel[rt.k] && !rt.fill && rowPair(rt)).map(rt => [rt.k, SUG.asg.get(rt.k)]));
   toast(`${mot(pairs.length)} copiado(s) (${mode === 'id' ? 'só IDs' : mode === 'nome' ? 'só nomes' : 'ID + nome'}). Cole na planilha.${n ? ` ${n} marcado(s) como escalado(s) (verde).` : ''}`);
 }
 function setSugSel(k, on) {
@@ -1661,7 +1707,7 @@ $('#sugTable').addEventListener('click', async e => {
   if (!await copyText(fmtPair(p, b.dataset.cp))) { toast('Não consegui copiar.', true); return; }
   pushUndo(`copiar/escalar linha ${rt.line}`); undoHold = true;
   setSugSel(rt.k, true);
-  const a = !rt.id && SUG.asg.get(rt.k);
+  const a = !rt.fill && SUG.asg.get(rt.k);
   const n = a ? markSug([[rt.k, a]]) : 0;
   undoHold = false;
   toast(`Linha ${rt.line} copiada: ${fmtPair(p, b.dataset.cp).replace('\t', ' · ')}${n ? ' — marcado como escalado (verde)' : ''}`);
@@ -1804,7 +1850,8 @@ document.addEventListener('mouseup', () => {
   // pincel também atualiza "Escalados manualmente" (verde entra, outra cor sai)
   const rows = D ? D.rows.filter(r => painted.has(r.key)) : [];
   painted.clear();
-  const before = S.manual;
+  const before = S.manual, dup = brush === 1 ? rows.filter(r => r.isRobo || r.maybeR || r.inRt) : [];
+  if (dup.length) toast(`⚠ Cuidado: ${dup.slice(0, 3).map(r => r.name).join(', ')}${dup.length > 3 ? '…' : ''} já está no robô ou em uma rota.`, true);
   syncManual(rows, brush);
   save(); updColorCounts();
   if (S.manual !== before) { renderEscala(); refreshLinks(); renderGrid(); }
@@ -1831,8 +1878,9 @@ function syncManual(rows, st) {
   $('#taManual').value = S.manual;
 }
 async function setDriverStatus(r, st, quiet) {
-  if (st === 1 && !quiet && (r.isRobo || S.colors[r.key] === 3)) {
-    const why = r.isRobo ? 'O ROBÔ JÁ CHAMOU esse motorista.' : 'Ele está marcado como NÃO ESCALAR (vermelho).';
+  const jaEsc = r.isEsc && S.colors[r.key] !== 1;
+  if (st === 1 && !quiet && (r.isRobo || r.maybeR || r.inRt || jaEsc || S.colors[r.key] === 3)) {
+    const why = r.isRobo ? 'O ROBÔ JÁ CHAMOU esse motorista.' : r.maybeR ? 'Tem um nome PARECIDO com esse na lista do robô.' : r.inRt ? 'Ele JÁ ESTÁ em uma das rotas coladas na Escala Sugerida.' : jaEsc ? 'Ele JÁ ESTÁ em "Escalados manualmente".' : 'Ele está marcado como NÃO ESCALAR (vermelho).';
     if (await ask(`${r.id} · ${r.name}\n\n${why}\nEscalar mesmo assim?`, ['Escalar', 'Cancelar']) !== 'Escalar') return;
   }
   if (!quiet) pushUndo(`${r.name || r.id}: ${{1: 'escalar', 2: 'reserva', 3: 'não escalar', 4: 'ligar', 0: 'tirar cor'}[st]}`);
