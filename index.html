@@ -927,11 +927,11 @@ function renderDup() {
 /* ===================== ABA 4: escala sugerida ===================== */
 const MODAIS = /^(PASSEIO|MOTO|VUC|FIORINO|VAN|CARRO|UTILITARIO|UTILITÁRIO|BIKE|HR|TOCO|3\/4)$/i;
 function parseRoutes(text) {
-  const out = [];
+  const out = [], cadCl = new Set(CAD.flatMap(c => c.reg.map(clKey))); // clusters que só existem no cadastro também valem
   String(text || '').split(/\r?\n/).forEach((raw, i) => {
     if (!raw.trim()) return;
     const cells = raw.split('\t').map(c => c.trim());
-    const known = D ? cells.filter(c => c && D.clusters.has(clKey(clNorm(c)))) : [];
+    const known = D ? cells.filter(c => c && (D.clusters.has(clKey(clNorm(c))) || cadCl.has(clKey(clNorm(c))))) : [];
     let clCell = known.find(c => /-\s*z\s*$/i.test(c)) || known[0] || '';
     if (!clCell) clCell = cells.find(c => /-\s*z\s*$/i.test(c)) || (cells.filter(Boolean).length === 1 ? cells.find(Boolean) : '');
     const rota = cells.find(c => /^[A-Z]{1,2}-\d+/i.test(c) && !/^LRJ/i.test(c)) || '';
@@ -1058,13 +1058,32 @@ function computeSug() {
 
   const no = S.sugNo || (S.sugNo = {});
   // primeiro quem tem essa região mais no começo da lista de clusters dele
-  const cadFor = rt => cadFree.filter(p => modalOk(rt, p) && regFor(p, rt)).map(p => [p.reg.indexOf(regFor(p, rt)), p]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  for (const rt of auto) {
+  // (quem está "Not Available" na data fica por último; quem tem horário na data desempata na frente)
+  const cadMemo = new Map(), stDay = p => { const t = p.base && dc >= 0 && p.base.dc[dc] ? p.base.dc[dc].type : ''; return t === 'na' ? 2 : t === 'ok' ? 0 : 1; };
+  const cadRank = (p, rt) => p.reg.indexOf(regFor(p, rt)) + 1;
+  const cadFor = rt => {
+    if (!cadMemo.has(rt.k)) cadMemo.set(rt.k, cadFree.filter(p => modalOk(rt, p) && regFor(p, rt)).map(p => ({p, rank: cadRank(p, rt), s: stDay(p)}))
+      .sort((a, b) => (a.s === 2) - (b.s === 2) || a.rank - b.rank || a.s - b.s).map(x => x.p));
+    return cadMemo.get(rt.k);
+  };
+  for (const a of asg.values()) if (a && a.cad) a.rank = 0;
+  for (const rt of open) { const a = asg.get(rt.k); if (a && a.cad) a.rank = cadRank(a.r, rt); }
+  const livre = auto.filter(rt => !asg.has(rt.k)), can = (rt, p) => !no[rt.k + '|' + p.ov], put = (rt, p) => asg.set(rt.k, {r: p, rank: cadRank(p, rt), cad: true});
+  const cp = livre.flatMap(rt => cadFor(rt).filter(p => can(rt, p)).map((p, i) => ({rt, p, na: stDay(p) === 2, rank: cadRank(p, rt), i})));
+  cp.sort((a, b) => a.na - b.na || a.rank - b.rank || a.p.reg.length - b.p.reg.length || a.rt.line - b.rt.line || a.i - b.i);
+  for (const x of cp) if (!asg.has(x.rt.k) && !clash(x.p)) put(x.rt, x.p);
+  // rota do cadastro que sobrou: troca com outra se os dois lados continuarem atendidos
+  for (const rt of livre) {
     if (asg.has(rt.k)) continue;
-    const p = cadFor(rt).find(x => !no[rt.k + '|' + x.ov] && !clash(x));
-    if (p) asg.set(rt.k, {r: p, rank: 0, cad: true});
+    for (const p of cadFor(rt)) {
+      if (!can(rt, p)) continue;
+      const o = livre.find(x => x !== rt && (asg.get(x.k) || {}).r === p); if (!o) continue;
+      asg.delete(o.k);
+      if (!clash(p)) { put(rt, p); const q = cadFor(o).find(y => can(o, y) && !clash(y)); if (q) { put(o, q); break; } asg.delete(rt.k); }
+      put(o, p);
+    }
   }
-  return {routes, cands, asg, cadFor, ppl};
+  return {routes, cands, asg, cadFor, cadRank, ppl};
 }
 const telLink = t => { const d = String(t || '').replace(/\D/g, ''); return !d ? '' : d.length >= 10 ? `<a class="tel" href="https://wa.me/${d.length > 11 ? d : '55' + d}" target="_blank" rel="noopener" title="Abrir no WhatsApp">📞 ${esc(t)}</a>` : `<span class="tel">📞 ${esc(t)}</span>`; };
 function renderMods(all) {
@@ -1080,7 +1099,7 @@ function renderSug() {
   fillSugDates();
   $('#sugModal').checked = !!S.sugModal;
   SUG = computeSug();
-  const {cands, asg, cadFor} = SUG, allRt = SUG.routes, routes = SUG.vis = allRt.filter(rtShown);
+  const {cands, asg, cadFor, cadRank} = SUG, allRt = SUG.routes, routes = SUG.vis = allRt.filter(rtShown);
   renderMods(allRt);
   const dc = sugDateCol();
   $('#sugCnt').textContent = allRt.length ? allRt.length + ' linhas' + (routes.length < allRt.length ? ` · ${allRt.length - routes.length} escondidas pelo modal` : '') : '';
@@ -1161,7 +1180,7 @@ function renderSug() {
     const cads = cadFor(rt); if (a && a.cad && !cads.includes(a.r)) cads.unshift(a.r);
     if (cads.length) sel += '<optgroup label="📇 Do cadastro (fazem essa região)">' + cads.map(p => {
       const w = where.get(p.key) || p.bases.map(b => where.get(b.key)).find(Boolean);
-      return `<option value="${esc(p.ov)}"${a && a.cad && a.r === p ? ' selected' : ''}>${esc(p.id || 'sem ID')} · ${esc(p.name)}${p.tel ? ' · ' + esc(p.tel) : ''}${w && w !== String(rt.line) ? ` (está na linha ${w})` : ''}</option>`;
+      return `<option value="${esc(p.ov)}"${a && a.cad && a.r === p ? ' selected' : ''}>${esc(p.id || 'sem ID')} · ${esc(p.name)} — ${cadRank(p, rt)}ª${p.veh ? ' · ' + esc(p.veh) : ''}${p.tel ? ' · ' + esc(p.tel) : ''}${w && w !== String(rt.line) ? ` (está na linha ${w})` : ''}</option>`;
     }).join('') + '</optgroup>';
     sel += '</select>';
     const disp = a ? esc(stOf(a.r)) : '';
@@ -1170,7 +1189,7 @@ function renderSug() {
       `<button class="cp go" data-cad="go" data-k="${esc(rt.k)}">✔ Seguir</button><button class="cp" data-cad="no" data-k="${esc(rt.k)}">✖ Não</button></div>` + sel;
     else if (a && telOf(a.r)) sel += ` ${telLink(telOf(a.r))}`;
     h += `<tr class="${cls}${cc}">${base}<td>${sel}${!a ? `<div class="small">${opts.length ? 'Todos os candidatos já foram usados em outras rotas' : 'Ninguém disponível com esse cluster'}${(n => n ? ` · ${n} com "Pending" nessa data (dá para ligar e confirmar)` : '')(pendFor(rt))}</div>` : ''}</td>` +
-         `<td>${a ? (a.cad ? '<span class="tag cad">CADASTRO</span>' : prioTag(a.rank)) + (a.marked ? ' <span class="tag esc">ESCALADO</span>' : a.manual ? ' <span class="small">(escolha sua)</span>' : '') : ''}</td><td>${disp}</td></tr>`;
+         `<td>${a ? (a.cad ? prioTag(a.rank) + ' <span class="tag cad">CADASTRO</span>' : prioTag(a.rank)) + (a.marked ? ' <span class="tag esc">ESCALADO</span>' : a.manual ? ' <span class="small">(escolha sua)</span>' : '') : ''}</td><td>${disp}</td></tr>`;
   }
   $('#sugTable').innerHTML = h + '</tbody>';
 }
@@ -1468,6 +1487,7 @@ async function pdfText(buf) {
 }
 function cadDone({out, bad}, from) {
   if (!out.length) { $('#cadInfo').textContent = `Não achei motoristas em ${from}. Cada linha precisa ter o nome e o telefone ou ID.`; toast('Não achei motoristas para cadastrar.', true); return false; }
+  linksDirty = true;
   const {nw, up} = mergeCad(out), nr = out.filter(e => !e.reg.length).length;
   $('#cadInfo').textContent = `${from}: ${nw} novo(s), ${up} atualizado(s).` + (nr ? `\n${nr} vieram sem região.` : '') + (bad.length ? `\n⚠ ${bad.length} linha(s) que não entendi: ${bad.slice(0, 5).join(' | ')}${bad.length > 5 ? '…' : ''}` : '');
   toast(`Cadastro atualizado: ${nw} novo(s), ${up} atualizado(s)`); renderCad(); return true;
